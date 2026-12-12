@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { BufferAccess, TextureAccess } from '@zenfg/webgpu';
 import { createWebGpuRecipeHost } from '../src/catalog/webgpu/recipeHost.ts';
 import type { ExamplesMountContext } from '../src/types.ts';
 
@@ -91,6 +92,70 @@ test('recipe host reports unavailable adapter and context initialization failure
 		restoreNavigator();
 		restoreTextureUsage();
 	}
+});
+
+test('resizing a recipe evicts only the previous canvas render targets and keeps the pool bounded', async (t) => {
+	const destroyed: string[] = [];
+	const device = Object.assign(gpuDevice(new Promise(() => {}), () => {}), {
+		createTexture({ label = '' }: GPUTextureDescriptor) {
+			return { label, createView() {}, destroy() { destroyed.push(label); } };
+		},
+		createBuffer() { return { destroy() { destroyed.push('buffer'); } }; },
+		createCommandEncoder() { return { finish() { return {}; } }; },
+		queue: { submit() {} },
+	});
+	const viewport = { devicePixelRatio: 1 };
+	t.after(replaceGlobal('window', viewport));
+	t.after(replaceGlobal('GPUTextureUsage', { RENDER_ATTACHMENT: 0x10, COPY_DST: 0x02 }));
+	t.after(replaceGlobal('navigator', {
+		gpu: {
+			requestAdapter: async () => ({ features: new Set(), requestDevice: async () => device }),
+			getPreferredCanvasFormat: () => 'bgra8unorm',
+		},
+	}));
+	const mount = mountContext({ context: { configure() {}, unconfigure() {} } as unknown as GPUCanvasContext });
+	const host = await createWebGpuRecipeHost(mount);
+	assert.ok(host);
+	t.after(host.dispose);
+	const { graph } = host;
+	const { width, height } = host.size();
+	const fixed = graph.beginFrame();
+	const attachment = (label: string, w: number, layers = 1, dimension: GPUTextureDimension = '2d') => fixed.use(
+		fixed.createTexture({ label, format: 'rgba8unorm', dimension, size: [w, height, layers] }),
+		TextureAccess.ColorAttachmentWrite, { contents: 'overwrite' },
+	);
+	const desc = { format: 'rgba8unorm', size: [width, height] } as const;
+	fixed.command({ uses: [
+		attachment('fixed-size', 64),
+		attachment('array', width, 2),
+		attachment('volume', width, 1, '3d'),
+		fixed.use(fixed.createTexture({ ...desc, label: 'scoped' }, { scope: graph.createResourcePoolScope() }),
+			TextureAccess.ColorAttachmentWrite, { contents: 'overwrite' }),
+		fixed.use(fixed.createTexture({ ...desc, label: 'storage' }), TextureAccess.StorageWrite, { contents: 'overwrite' }),
+		fixed.use(fixed.createBuffer({ size: 16 }), BufferAccess.StorageWrite, { contents: 'overwrite' }),
+	] });
+	fixed.compile().execute();
+	const fixedCount = graph.getResourcePoolStats().retainedCount;
+	assert.equal(fixedCount, 6);
+
+	for (const ratio of [1, 1.25, 1.5, 2]) {
+		viewport.devicePixelRatio = ratio;
+		const size = host.size();
+		assert.equal(graph.getResourcePoolStats().retainedCount, fixedCount);
+		const frame = graph.beginFrame();
+		const target = frame.createTexture({ label: `screen-${size.width}`, format: 'rgba16float', size });
+		frame.command({ uses: [frame.use(target, TextureAccess.ColorAttachmentWrite, { contents: 'overwrite' })] });
+		frame.compile().execute();
+		assert.deepEqual(host.size(), size);
+		assert.equal(graph.getResourcePoolStats().retainedCount, fixedCount + 1);
+	}
+	viewport.devicePixelRatio = 3; // Same clamped backing size.
+	host.size();
+	assert.deepEqual(destroyed, ['screen-640', 'screen-800', 'screen-960']);
+	Object.assign(mount.canvas, { clientWidth: 641 });
+	assert.deepEqual(host.size(), { width: 1282, height: 720 });
+	assert.equal(graph.getResourcePoolStats().retainedCount, fixedCount);
+	assert.equal(destroyed.at(-1), 'screen-1280');
 });
 
 test('recipe host reports device loss and disposes owned resources exactly once', async () => {

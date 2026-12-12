@@ -43,6 +43,7 @@ export async function createWebGpuRecipeHost(
 	const resizeCleanups = new Set<() => void>();
 	let frameIndex = 0;
 	let disposed = false;
+	let lastCanvasSize: RecipeCanvasSize | undefined;
 	let captureTail: Promise<void> = Promise.resolve();
 
 	function resizeCanvas(): RecipeCanvasSize {
@@ -50,9 +51,22 @@ export async function createWebGpuRecipeHost(
 		const limit = device.limits.maxTextureDimension2D;
 		const width = Math.max(1, Math.min(limit, Math.round(mountContext.canvas.clientWidth * scale)));
 		const height = Math.max(1, Math.min(limit, Math.round(mountContext.canvas.clientHeight * scale)));
+		const previous = lastCanvasSize;
+		if (!disposed && previous && (previous.width !== width || previous.height !== height)) {
+			// These recipes use unscoped, single-layer render targets at canvas resolution.
+			// Retire the old size between executions, including resizes first seen by capture.
+			graph.evictResourcePool((entry) => entry.kind === 'texture'
+				&& entry.scope === undefined
+				&& entry.descriptor.dimension === '2d'
+				&& entry.descriptor.size.depthOrArrayLayers === 1
+				&& entry.descriptor.size.width === previous.width
+				&& entry.descriptor.size.height === previous.height
+				&& (entry.descriptor.usage & GPUTextureUsage.RENDER_ATTACHMENT) !== 0);
+		}
 		if (mountContext.canvas.width !== width) mountContext.canvas.width = width;
 		if (mountContext.canvas.height !== height) mountContext.canvas.height = height;
-		return { width, height };
+		lastCanvasSize = { width, height };
+		return lastCanvasSize;
 	}
 
 	const host: WebGpuRecipeHost = {
