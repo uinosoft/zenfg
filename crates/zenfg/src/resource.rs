@@ -63,6 +63,17 @@ pub struct TextureDesc {
 }
 
 impl TextureDesc {
+    pub(crate) fn default_view_dimension(&self) -> wgpu::TextureViewDimension {
+        match self.dimension {
+            wgpu::TextureDimension::D1 => wgpu::TextureViewDimension::D1,
+            wgpu::TextureDimension::D2 if self.size.depth_or_array_layers == 1 => {
+                wgpu::TextureViewDimension::D2
+            }
+            wgpu::TextureDimension::D2 => wgpu::TextureViewDimension::D2Array,
+            wgpu::TextureDimension::D3 => wgpu::TextureViewDimension::D3,
+        }
+    }
+
     /// Creates a single-mip, single-sample 2D descriptor with inferred usage.
     pub fn new_2d(
         label: impl Into<String>,
@@ -301,14 +312,9 @@ pub(crate) fn normalize_texture_view_descriptor(
     texture: &TextureDesc,
     view: &TextureViewDesc,
 ) -> NormalizedTextureViewDesc {
-    let dimension = view.dimension.unwrap_or(match texture.dimension {
-        wgpu::TextureDimension::D1 => wgpu::TextureViewDimension::D1,
-        wgpu::TextureDimension::D2 if texture.size.depth_or_array_layers == 1 => {
-            wgpu::TextureViewDimension::D2
-        }
-        wgpu::TextureDimension::D2 => wgpu::TextureViewDimension::D2Array,
-        wgpu::TextureDimension::D3 => wgpu::TextureViewDimension::D3,
-    });
+    let dimension = view
+        .dimension
+        .unwrap_or_else(|| texture.default_view_dimension());
     let mip_level_count = view
         .mip_level_count
         .unwrap_or(texture.mip_level_count - view.base_mip_level);

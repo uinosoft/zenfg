@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fmt,
     ops::Range,
     time::Instant,
@@ -303,12 +303,100 @@ enum ResourceState {
     Texture(BTreeMap<(u32, u8), IntervalState>),
 }
 
-#[derive(Default)]
+// One dependency always refers to one interval. Keep this representation inline,
+// especially for Summary, which counts distinct edges without building reports.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Piece {
+    Buffer(crate::BufferRange),
+    Texture(TextureSubresourceRange),
+}
+
+impl Piece {
+    fn new(region: Option<&TextureSubresourceRange>, start: u64, end: u64) -> Self {
+        match region {
+            Some(region) => Self::Texture(TextureSubresourceRange {
+                base_slice: start as u32,
+                slice_count: (end - start) as u32,
+                ..*region
+            }),
+            None => Self::Buffer(crate::BufferRange::new(start, end - start)),
+        }
+    }
+
+    fn report(self) -> ResourceRange {
+        match self {
+            Self::Buffer(range) => ResourceRange::Buffer(range),
+            Self::Texture(region) => ResourceRange::Texture(vec![region]),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct DependencyKey {
+    from: PassId,
+    to: PassId,
+    resource: ResourceId,
+    kind: DependencyKind,
+    hazard: HazardKind,
+    range: Piece,
+    value: Option<ValueId>,
+}
+
 struct Analysis {
-    dependencies: Vec<DependencyReport>,
+    level: ReportLevel,
     value_predecessors: BTreeMap<PassId, BTreeSet<PassId>>,
+    root_producers: BTreeSet<PassId>,
+    value_count: u32,
+    dependency_count: usize,
+    seen_dependencies: HashSet<DependencyKey>,
+    dependencies: Vec<DependencyReport>,
     values: Vec<ValueReport>,
     root_reports: Vec<RootReport>,
+}
+
+impl Analysis {
+    fn new(level: ReportLevel) -> Self {
+        Self {
+            level,
+            value_predecessors: BTreeMap::new(),
+            root_producers: BTreeSet::new(),
+            value_count: 0,
+            dependency_count: 0,
+            seen_dependencies: HashSet::new(),
+            dependencies: Vec::new(),
+            values: Vec::new(),
+            root_reports: Vec::new(),
+        }
+    }
+
+    fn next_value(&mut self) -> Result<ValueId, FrameGraphError> {
+        let id = ValueId::new(self.value_count);
+        self.value_count =
+            self.value_count
+                .checked_add(1)
+                .ok_or_else(|| FrameGraphError::Internal {
+                    message: "value id overflow".into(),
+                })?;
+        Ok(id)
+    }
+
+    fn record_dependency(&mut self, edge: DependencyKey) {
+        if edge.from == edge.to || !self.seen_dependencies.insert(edge) {
+            return;
+        }
+        self.dependency_count += 1;
+        if self.level == ReportLevel::Full {
+            self.dependencies.push(DependencyReport {
+                from: edge.from,
+                to: edge.to,
+                resource: edge.resource,
+                kind: edge.kind,
+                hazard: edge.hazard,
+                range: edge.range.report(),
+                value: edge.value,
+            });
+        }
+    }
 }
 
 pub(crate) fn compile<'frame>(
@@ -323,14 +411,11 @@ pub(crate) fn compile<'frame>(
     timings.validation_ns = elapsed_ns(validation_start);
 
     let dependency_start = Instant::now();
-    let (mut states, mut analysis, mut next_value) = initialize_states(&frame.resources)?;
-    analyze_nodes(
-        &mut frame.nodes,
-        &mut states,
-        &mut analysis,
-        &mut next_value,
-    )?;
+    let mut analysis = Analysis::new(options.report_level);
+    let mut states = initialize_states(&frame.resources, &mut analysis)?;
+    analyze_nodes(&mut frame.nodes, &mut states, &mut analysis)?;
     analyze_roots(&frame, &mut states, &mut analysis)?;
+    drop(states);
     timings.dependency_ns = elapsed_ns(dependency_start);
 
     let retention_start = Instant::now();
@@ -359,16 +444,6 @@ pub(crate) fn compile<'frame>(
     let runtime_debug_groups = retained_debug_groups(&frame.debug_groups, &retained_nodes);
     timings.planning_ns = elapsed_ns(planning_start);
 
-    let plan = CompiledPlan {
-        retained_nodes,
-        usages: usages.clone(),
-        allocations: allocations.clone(),
-        physical_allocations,
-        execution_views,
-        execution_segments: execution_segments.clone(),
-        debug_groups: runtime_debug_groups,
-    };
-
     let report = if options.report_level == ReportLevel::None {
         None
     } else {
@@ -386,12 +461,12 @@ pub(crate) fn compile<'frame>(
             Some(build_full_report(
                 &frame,
                 &retained,
-                &analysis,
+                analysis,
                 &usages,
                 &lifetimes,
                 &allocations,
                 &allocation_by_resource,
-                execution_segments,
+                execution_segments.clone(),
             ))
         } else {
             None
@@ -401,6 +476,15 @@ pub(crate) fn compile<'frame>(
         Some(CompilationReport { summary, full })
     };
 
+    let plan = CompiledPlan {
+        retained_nodes,
+        usages,
+        allocations,
+        physical_allocations,
+        execution_views,
+        execution_segments,
+        debug_groups: runtime_debug_groups,
+    };
     let Frame {
         graph,
         owner,
@@ -529,7 +613,7 @@ fn execution_view_descriptor(
     })?;
     let dimension = explicit
         .and_then(|view| view.descriptor.dimension)
-        .unwrap_or_else(|| infer_view_dimension(texture));
+        .unwrap_or_else(|| texture.default_view_dimension());
     let (base_array_layer, array_layer_count) = if texture.dimension == wgpu::TextureDimension::D3 {
         (0, None)
     } else {
@@ -563,17 +647,6 @@ fn execution_view_descriptor(
         base_array_layer,
         array_layer_count,
     })
-}
-
-fn infer_view_dimension(texture: &crate::TextureDesc) -> wgpu::TextureViewDimension {
-    match texture.dimension {
-        wgpu::TextureDimension::D1 => wgpu::TextureViewDimension::D1,
-        wgpu::TextureDimension::D2 if texture.size.depth_or_array_layers == 1 => {
-            wgpu::TextureViewDimension::D2
-        }
-        wgpu::TextureDimension::D2 => wgpu::TextureViewDimension::D2Array,
-        wgpu::TextureDimension::D3 => wgpu::TextureViewDimension::D3,
-    }
 }
 
 fn retained_debug_groups(
@@ -663,27 +736,22 @@ fn role_allowed_in_node(kind: NodeKind, role: AccessRole) -> bool {
 
 fn initialize_states(
     resources: &[ResourceRecord],
-) -> Result<(Vec<ResourceState>, Analysis, u32), FrameGraphError> {
-    let mut analysis = Analysis::default();
-    let mut next_value = 0u32;
+    analysis: &mut Analysis,
+) -> Result<Vec<ResourceState>, FrameGraphError> {
     let mut states = Vec::with_capacity(resources.len());
     for resource in resources {
         let initial = match resource.initial_contents {
             InitialContents::Defined => {
-                let value = ValueId::new(next_value);
-                next_value =
-                    next_value
-                        .checked_add(1)
-                        .ok_or_else(|| FrameGraphError::Internal {
-                            message: "value id overflow".into(),
-                        })?;
-                analysis.values.push(ValueReport {
-                    id: value,
-                    resource: resource.id,
-                    producer: None,
-                    kind: ValueKind::External,
-                    range: full_resource_range(resource)?,
-                });
+                let value = analysis.next_value()?;
+                if analysis.level == ReportLevel::Full {
+                    analysis.values.push(ValueReport {
+                        id: value,
+                        resource: resource.id,
+                        producer: None,
+                        kind: ValueKind::External,
+                        range: full_resource_range(resource)?,
+                    });
+                }
                 ContentState::Defined {
                     value,
                     producer: None,
@@ -713,36 +781,34 @@ fn initialize_states(
             }
         }
     }
-    Ok((states, analysis, next_value))
+    Ok(states)
 }
 
 fn analyze_nodes(
     nodes: &mut [NodeRecord],
     states: &mut [ResourceState],
     analysis: &mut Analysis,
-    next_value: &mut u32,
 ) -> Result<(), FrameGraphError> {
     for node in nodes {
+        // Every dependency points to the current node. Bound the index by one
+        // node's incoming edges and keep the report in first-encounter order.
+        analysis.seen_dependencies.clear();
         for access in &mut node.accesses {
             if !access.graph_effect || access.range.is_empty() {
                 continue;
             }
             let new_value = if access.mode == AccessMode::Write && access.produces_value {
-                let value = ValueId::new(*next_value);
-                *next_value =
-                    next_value
-                        .checked_add(1)
-                        .ok_or_else(|| FrameGraphError::Internal {
-                            message: "value id overflow".into(),
-                        })?;
-                access.value = Some(value);
-                analysis.values.push(ValueReport {
-                    id: value,
-                    resource: access.resource,
-                    producer: Some(node.id),
-                    kind: ValueKind::Write,
-                    range: access.range.report(),
-                });
+                let value = analysis.next_value()?;
+                if analysis.level == ReportLevel::Full {
+                    access.value = Some(value);
+                    analysis.values.push(ValueReport {
+                        id: value,
+                        resource: access.resource,
+                        producer: Some(node.id),
+                        kind: ValueKind::Write,
+                        range: access.range.report(),
+                    });
+                }
                 Some(value)
             } else {
                 None
@@ -801,78 +867,70 @@ fn process_interval(
     }
     let indices = state.prepare(range);
     for segment in &mut state.segments[indices] {
-        let report_range = piece_range(access, texture_region, segment.start, segment.end);
-        match access.mode {
-            AccessMode::Read => {
-                let (value, producer) =
-                    require_defined(segment.content, access, &report_range, false)?;
-                if let Some(producer) = producer {
-                    add_dependency(
-                        analysis,
-                        producer,
-                        access.pass,
-                        access.resource,
-                        DependencyKind::Value,
-                        HazardKind::Raw,
-                        report_range.clone(),
-                        Some(value),
-                    );
+        let piece = Piece::new(texture_region, segment.start, segment.end);
+        let reporting = analysis.level != ReportLevel::None;
+        if access.mode == AccessMode::Read || access.consumes_previous {
+            let (value, producer) = require_defined(segment.content, access, piece)?;
+            if let Some(from) = producer.filter(|&id| id != access.pass) {
+                // Retention follows values even when no diagnostic data is requested.
+                analysis
+                    .value_predecessors
+                    .entry(access.pass)
+                    .or_default()
+                    .insert(from);
+                if reporting {
+                    analysis.record_dependency(DependencyKey {
+                        from,
+                        to: access.pass,
+                        resource: access.resource,
+                        kind: DependencyKind::Value,
+                        hazard: if access.mode == AccessMode::Read {
+                            HazardKind::Raw
+                        } else {
+                            HazardKind::Preserve
+                        },
+                        range: piece,
+                        value: Some(value),
+                    });
                 }
-                segment.readers.insert(access.pass);
-            }
-            AccessMode::Write => {
-                if access.consumes_previous {
-                    let (value, producer) =
-                        require_defined(segment.content, access, &report_range, true)?;
-                    if let Some(producer) = producer {
-                        add_dependency(
-                            analysis,
-                            producer,
-                            access.pass,
-                            access.resource,
-                            DependencyKind::Value,
-                            HazardKind::Preserve,
-                            report_range.clone(),
-                            Some(value),
-                        );
-                    }
-                }
-                for reader in segment.readers.iter().copied() {
-                    add_dependency(
-                        analysis,
-                        reader,
-                        access.pass,
-                        access.resource,
-                        DependencyKind::Ordering,
-                        HazardKind::War,
-                        report_range.clone(),
-                        None,
-                    );
-                }
-                if let Some(writer) = segment.last_writer {
-                    add_dependency(
-                        analysis,
-                        writer,
-                        access.pass,
-                        access.resource,
-                        DependencyKind::Ordering,
-                        HazardKind::Waw,
-                        report_range.clone(),
-                        None,
-                    );
-                }
-                segment.content = if access.produces_value {
-                    ContentState::Defined {
-                        value: new_value.expect("write value"),
-                        producer: Some(access.pass),
-                    }
-                } else {
-                    ContentState::Undefined(UndefinedCause::Discarded)
-                };
-                segment.last_writer = Some(access.pass);
-                segment.readers.clear();
             }
         }
+
+        if access.mode == AccessMode::Read {
+            if reporting {
+                segment.readers.insert(access.pass);
+            }
+            continue;
+        }
+        if reporting {
+            let mut ordering = |from, hazard| {
+                analysis.record_dependency(DependencyKey {
+                    from,
+                    to: access.pass,
+                    resource: access.resource,
+                    kind: DependencyKind::Ordering,
+                    hazard,
+                    range: piece,
+                    value: None,
+                });
+            };
+            for &reader in &segment.readers {
+                ordering(reader, HazardKind::War);
+            }
+            if let Some(writer) = segment.last_writer {
+                ordering(writer, HazardKind::Waw);
+            }
+            segment.last_writer = Some(access.pass);
+            segment.readers.clear();
+        }
+        segment.content = if access.produces_value {
+            ContentState::Defined {
+                value: new_value.expect("write value"),
+                producer: Some(access.pass),
+            }
+        } else {
+            ContentState::Undefined(UndefinedCause::Discarded)
+        };
     }
     Ok(())
 }
@@ -880,8 +938,7 @@ fn process_interval(
 fn require_defined(
     content: ContentState,
     access: &AccessRecord,
-    range: &ResourceRange,
-    preserve: bool,
+    piece: Piece,
 ) -> Result<(ValueId, Option<PassId>), FrameGraphError> {
     match content {
         ContentState::Defined { value, producer } => Ok((value, producer)),
@@ -889,54 +946,21 @@ fn require_defined(
             Err(FrameGraphError::ReadAfterDiscard {
                 pass: access.pass,
                 resource: access.resource,
-                range: describe_range(range),
+                range: describe_range(&piece.report()),
             })
         }
-        ContentState::Undefined(_) if preserve => Err(FrameGraphError::PreserveBeforeWrite {
-            pass: access.pass,
-            resource: access.resource,
-            range: describe_range(range),
-        }),
+        ContentState::Undefined(_) if access.mode == AccessMode::Write => {
+            Err(FrameGraphError::PreserveBeforeWrite {
+                pass: access.pass,
+                resource: access.resource,
+                range: describe_range(&piece.report()),
+            })
+        }
         ContentState::Undefined(_) => Err(FrameGraphError::ReadBeforeWrite {
             pass: access.pass,
             resource: access.resource,
-            range: describe_range(range),
+            range: describe_range(&piece.report()),
         }),
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn add_dependency(
-    analysis: &mut Analysis,
-    from: PassId,
-    to: PassId,
-    resource: ResourceId,
-    kind: DependencyKind,
-    hazard: HazardKind,
-    range: ResourceRange,
-    value: Option<ValueId>,
-) {
-    if from == to {
-        return;
-    }
-    let dependency = DependencyReport {
-        from,
-        to,
-        resource,
-        kind,
-        hazard,
-        range,
-        value,
-    };
-    if !analysis.dependencies.contains(&dependency) {
-        analysis.dependencies.push(dependency);
-    }
-    if kind == DependencyKind::Value {
-        analysis
-            .value_predecessors
-            .entry(to)
-            .or_default()
-            .insert(from);
     }
 }
 
@@ -987,6 +1011,10 @@ fn analyze_roots(
                 });
             }
         }
+        analysis.root_producers.extend(producers.iter().copied());
+        if analysis.level != ReportLevel::Full {
+            continue;
+        }
         let report = RootReport {
             resource: root.resource,
             reason: root.reason,
@@ -1025,18 +1053,7 @@ fn collect_root_interval(
                 }
             }
             ContentState::Undefined(_) => {
-                let range = if let Some(region) = texture_region {
-                    ResourceRange::Texture(vec![TextureSubresourceRange {
-                        base_slice: segment.start as u32,
-                        slice_count: (segment.end - segment.start) as u32,
-                        ..*region
-                    }])
-                } else {
-                    ResourceRange::Buffer(crate::BufferRange::new(
-                        segment.start,
-                        segment.end - segment.start,
-                    ))
-                };
+                let range = Piece::new(texture_region, segment.start, segment.end).report();
                 return Err(FrameGraphError::RootReferencesUndefinedContents {
                     resource,
                     range: describe_range(&range),
@@ -1053,12 +1070,7 @@ fn collect_retained(nodes: &[NodeRecord], analysis: &Analysis) -> BTreeSet<PassI
         .iter()
         .filter(|node| node.side_effect)
         .map(|node| node.id)
-        .chain(
-            analysis
-                .root_reports
-                .iter()
-                .flat_map(|root| root.resolution.producer_node_ids.iter().copied()),
-        )
+        .chain(analysis.root_producers.iter().copied())
         .collect();
     while let Some(node) = stack.pop() {
         if !retained.insert(node) {
@@ -1412,7 +1424,7 @@ fn build_summary(
         .filter(|resource| resource.origin == ResourceOrigin::Transient)
         .filter(|resource| lifetimes.contains_key(&resource.id))
         .map(|resource| resource_estimated_bytes(resource, usages[&resource.id]))
-        .sum();
+        .fold(0, u64::saturating_add);
     CompilationSummary {
         recorded_node_count: frame.nodes.len(),
         retained_node_count: retained.len(),
@@ -1429,14 +1441,14 @@ fn build_summary(
                     .count()
             })
             .sum(),
-        value_count: analysis.values.len(),
-        dependency_count: analysis.dependencies.len(),
+        value_count: analysis.value_count as usize,
+        dependency_count: analysis.dependency_count,
         allocation_count: allocations.len(),
         logical_transient_bytes,
         physical_allocation_bytes: allocations
             .iter()
             .map(|entry| entry.estimated_byte_size)
-            .sum(),
+            .fold(0, u64::saturating_add),
         timings,
     }
 }
@@ -1445,7 +1457,7 @@ fn build_summary(
 fn build_full_report(
     frame: &Frame<'_>,
     retained: &BTreeSet<PassId>,
-    analysis: &Analysis,
+    analysis: Analysis,
     usages: &HashMap<ResourceId, ResourceUsage>,
     lifetimes: &HashMap<ResourceId, ResourceLifetime>,
     allocations: &[AllocationReport],
@@ -1527,9 +1539,9 @@ fn build_full_report(
                 value: access.value,
             })
             .collect(),
-        values: analysis.values.clone(),
-        dependencies: analysis.dependencies.clone(),
-        roots: analysis.root_reports.clone(),
+        values: analysis.values,
+        dependencies: analysis.dependencies,
+        roots: analysis.root_reports,
         allocations: allocations.to_vec(),
         execution_segments,
         diagnostics: Vec::new(),
@@ -1561,25 +1573,6 @@ fn full_resource_range(resource: &ResourceRecord) -> Result<ResourceRange, Frame
             ResourceRange::Texture(crate::graph::full_texture_range(desc))
         }
     })
-}
-
-fn piece_range(
-    access: &AccessRecord,
-    texture_region: Option<&TextureSubresourceRange>,
-    start: u64,
-    end: u64,
-) -> ResourceRange {
-    match texture_region {
-        Some(region) => ResourceRange::Texture(vec![TextureSubresourceRange {
-            base_slice: start as u32,
-            slice_count: (end - start) as u32,
-            ..*region
-        }]),
-        None => {
-            debug_assert!(matches!(access.range, NormalizedRange::Buffer(_)));
-            ResourceRange::Buffer(crate::BufferRange::new(start, end - start))
-        }
-    }
 }
 
 fn describe_range(range: &ResourceRange) -> String {
@@ -1629,6 +1622,44 @@ mod tests {
         ImportBufferOptions, ImportTextureOptions, InitialContents, TextureDesc, TextureViewDesc,
         WriteContents,
     };
+
+    #[test]
+    fn no_report_skips_tracking_readers_and_materializing_diagnostics() {
+        let mut graph = FrameGraph::new();
+        let mut frame = graph.begin_frame();
+        let buffer = frame.create_buffer(BufferDesc::new("ranges", 16)).unwrap();
+        let writer = frame
+            .clear_buffer("init", buffer, BufferRange::whole())
+            .unwrap();
+        let mut read = frame.command_pass("read");
+        let _ = read
+            .storage_buffer_read(buffer, BufferRange::new(4, 8))
+            .unwrap();
+        let reader = read.finish().unwrap();
+        frame
+            .mark_buffer_root(buffer, BufferRange::whole(), crate::RootReason::Output)
+            .unwrap();
+
+        let mut analysis = super::Analysis::new(crate::ReportLevel::None);
+        let mut states = super::initialize_states(&frame.resources, &mut analysis).unwrap();
+        super::analyze_nodes(&mut frame.nodes, &mut states, &mut analysis).unwrap();
+        super::analyze_roots(&frame, &mut states, &mut analysis).unwrap();
+        assert!(analysis.value_predecessors[&reader].contains(&writer));
+        assert!(analysis.root_producers.contains(&writer));
+        assert!(analysis.values.is_empty());
+        assert!(analysis.root_reports.is_empty());
+        assert!(analysis.dependencies.is_empty());
+        assert_eq!(analysis.seen_dependencies.capacity(), 0);
+        let super::ResourceState::Buffer(state) = &states[0] else {
+            panic!("expected buffer state")
+        };
+        assert!(
+            state
+                .segments
+                .iter()
+                .all(|segment| segment.readers.is_empty() && segment.last_writer.is_none())
+        );
+    }
 
     #[test]
     fn depth24plus_estimate_is_independent_of_buffer_copy_footprint() {

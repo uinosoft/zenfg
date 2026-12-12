@@ -247,6 +247,96 @@ fn snapshot_validates_the_typed_result_before_returning() {
 }
 
 #[test]
+fn texture_copy_views_export_only_their_validated_subresource_regions() {
+    use crate::{CompileOptions, FrameGraph, WriteContents};
+    for dimension in [wgpu::TextureDimension::D2, wgpu::TextureDimension::D3] {
+        let mut graph = FrameGraph::new();
+        let mut frame = graph.begin_frame();
+        let mut desc = TextureDesc::new_2d("texture", 8, 4, wgpu::TextureFormat::R8Unorm);
+        desc.dimension = dimension;
+        desc.size.depth_or_array_layers = 7;
+        desc.mip_level_count = 3;
+        let texture = frame.create_texture(desc.clone()).unwrap();
+        let other = frame.create_texture(desc).unwrap();
+        let mut selection = TextureViewDesc {
+            base_mip_level: 1,
+            ..Default::default()
+        };
+        if dimension == wgpu::TextureDimension::D2 {
+            selection.base_array_layer = 2;
+            selection.array_layer_count = Some(3);
+        }
+        let view = frame
+            .create_texture_view(texture, selection.clone())
+            .unwrap();
+        let foreign = frame.create_texture_view(other, selection).unwrap();
+        let mut write = frame.command_pass("copy in");
+        let _ = write
+            .texture_copy_dst(view, WriteContents::Overwrite)
+            .unwrap();
+        write.finish().unwrap();
+        let mut read = frame.command_pass("copy out and sample");
+        let _ = read.texture_copy_src(view).unwrap();
+        let _ = read.sampled_texture(view).unwrap();
+        read.finish().unwrap();
+        frame.mark_texture_root(view, RootReason::Output).unwrap();
+        let mut report = frame
+            .compile(CompileOptions::full_report())
+            .unwrap()
+            .take_report()
+            .unwrap();
+        let options = CreateFrameGraphSnapshotOptions::new(0);
+        let snapshot = create_frame_graph_snapshot(&report, options).unwrap();
+        assert_eq!(snapshot.graph.texture_views.len(), 2);
+        let accesses = &snapshot.graph.accesses;
+        assert_eq!(accesses.len(), 6);
+        for (index, access) in accesses.iter().enumerate() {
+            let expected = [
+                SnapshotAccessKind::TextureCopyDst,
+                SnapshotAccessKind::TextureCopySrc,
+                SnapshotAccessKind::TextureSampled,
+            ][index / 2];
+            assert_eq!(access.access, expected);
+            assert_eq!(
+                access.texture_view_id.as_deref(),
+                (index >= 4).then_some("view:0")
+            );
+            let region = access.texture_region.as_ref().unwrap();
+            assert_eq!(region.base_mip_level, 1 + (index % 2) as u64);
+            assert_eq!(region.mip_level_count, 1);
+            if dimension == wgpu::TextureDimension::D2 {
+                assert_eq!(
+                    (region.base_array_layer, region.array_layer_count),
+                    (Some(2), Some(3))
+                );
+            } else {
+                assert_eq!(
+                    (region.base_depth_slice, region.depth_slice_count),
+                    (Some(0), Some([3, 1][index % 2]))
+                );
+            }
+        }
+        let access = &mut report.full.as_mut().unwrap().accesses[0];
+        assert_eq!(access.view, Some(view.id()));
+        access.view = Some(foreign.id());
+        assert!(matches!(
+            create_frame_graph_snapshot(&report, options),
+            Err(SnapshotExportError::InvalidReport { .. })
+        ));
+        let access = &mut report.full.as_mut().unwrap().accesses[0];
+        access.view = Some(view.id());
+        let ResourceRange::Texture(regions) = &mut access.range else {
+            panic!("expected texture")
+        };
+        regions.pop();
+        assert!(matches!(
+            create_frame_graph_snapshot(&report, options),
+            Err(SnapshotExportError::InvalidReport { .. })
+        ));
+    }
+}
+
+#[test]
 fn snapshot_rejects_malformed_texture_view_ranges_without_panicking() {
     let (mut report, _, _) = fixture_report();
     report.full.as_mut().unwrap().views[0]

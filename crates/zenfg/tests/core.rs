@@ -155,6 +155,91 @@ fn root_ranges_reject_empty_but_empty_accesses_remain_valid() {
 }
 
 #[test]
+fn report_levels_preserve_value_flow_and_count_each_dependency_fragment_once() {
+    for options in [
+        CompileOptions::default(),
+        CompileOptions::summary_report(),
+        CompileOptions::full_report(),
+    ] {
+        let mut graph = FrameGraph::new();
+        let mut frame = graph.begin_frame();
+        let buffer = frame.create_buffer(BufferDesc::new("ranges", 16)).unwrap();
+        let init = frame
+            .clear_buffer("init", buffer, BufferRange::whole())
+            .unwrap();
+        let mut reads = frame.compute_pass("unused repeated reads");
+        for _ in 0..2 {
+            for offset in [0, 8] {
+                let _ = reads
+                    .storage_buffer_read(buffer, BufferRange::new(offset, 8))
+                    .unwrap();
+            }
+        }
+        let read = reads.finish().unwrap();
+        let mut preserve = frame.compute_pass("preserve");
+        let _ = preserve
+            .storage_buffer_write(buffer, BufferRange::whole(), WriteContents::Preserve)
+            .unwrap();
+        let update = preserve.finish().unwrap();
+        let mut consume = frame.command_pass("consume");
+        let _ = consume
+            .storage_buffer_read(buffer, BufferRange::whole())
+            .unwrap();
+        let last = consume.finish().unwrap();
+        frame
+            .mark_buffer_root(buffer, BufferRange::whole(), RootReason::Output)
+            .unwrap();
+        let compiled = frame.compile(options).unwrap();
+        assert_eq!(compiled.retained_node_count(), 3);
+        assert_eq!(compiled.execution_segments()[0].nodes, [init, update, last]);
+        assert_eq!(compiled.allocations().len(), 1);
+        assert_eq!(
+            compiled.resource_usage(buffer.id()),
+            Some(zenfg::ResourceUsage::Buffer(
+                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE
+            ))
+        );
+        if options.report_level == ReportLevel::None {
+            assert!(compiled.report().is_none());
+            continue;
+        }
+        let report = compiled.report().unwrap();
+        assert_eq!(report.summary.value_count, 2);
+        assert_eq!(report.summary.dependency_count, 10);
+        if options.report_level == ReportLevel::Summary {
+            assert!(report.full.is_none());
+            continue;
+        }
+        let full = report.full.as_ref().unwrap();
+        let edges = full
+            .dependencies
+            .iter()
+            .map(|d| {
+                let zenfg::ResourceRange::Buffer(range) = d.range else {
+                    panic!()
+                };
+                (d.from, d.to, d.hazard, range.offset)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            edges,
+            [
+                (init, read, HazardKind::Raw, 0),
+                (init, read, HazardKind::Raw, 8),
+                (init, update, HazardKind::Preserve, 0),
+                (read, update, HazardKind::War, 0),
+                (init, update, HazardKind::Waw, 0),
+                (init, update, HazardKind::Preserve, 8),
+                (read, update, HazardKind::War, 8),
+                (init, update, HazardKind::Waw, 8),
+                (update, last, HazardKind::Raw, 0),
+                (update, last, HazardKind::Raw, 8),
+            ]
+        );
+    }
+}
+
+#[test]
 fn root_coverage_is_checked_without_reports() {
     for options in [CompileOptions::default(), full_options()] {
         let mut graph = FrameGraph::new();
@@ -216,6 +301,171 @@ fn recording_descriptor_queries_return_snapshotted_and_normalized_metadata() {
     assert_eq!(normalized.mip_level_count, 3);
     assert_eq!(normalized.base_array_layer, 2);
     assert_eq!(normalized.array_layer_count, Some(3));
+}
+
+#[test]
+fn compilation_memory_totals_saturate_at_u64_max_for_large_cpu_plans() {
+    for options in [
+        CompileOptions::default(),
+        CompileOptions::summary_report(),
+        CompileOptions::full_report(),
+    ] {
+        let mut graph = FrameGraph::new();
+        let mut frame = graph.begin_frame();
+        let size = 1u64 << 63;
+        let a = frame.create_buffer(BufferDesc::new("a", size)).unwrap();
+        let b = frame.create_buffer(BufferDesc::new("b", size)).unwrap();
+        let mut pass = frame.command_pass("simultaneous writes");
+        for buffer in [a, b] {
+            let _ = pass
+                .storage_buffer_write(buffer, BufferRange::whole(), WriteContents::Overwrite)
+                .unwrap();
+        }
+        pass.finish().unwrap();
+        let compiled = frame.compile(options).unwrap();
+        assert_eq!(compiled.retained_node_count(), 1);
+        assert_eq!(compiled.allocations().len(), 2);
+        assert!(
+            compiled
+                .allocations()
+                .iter()
+                .all(|a| a.estimated_byte_size == size)
+        );
+        if options.report_level != ReportLevel::None {
+            let summary = &compiled.report().unwrap().summary;
+            assert_eq!(summary.logical_transient_bytes, u64::MAX);
+            assert_eq!(summary.physical_allocation_bytes, u64::MAX);
+        }
+    }
+}
+
+#[test]
+fn array_view_and_root_bounds_do_not_wrap_at_the_u32_limit() {
+    let mut graph = FrameGraph::new();
+    for include_undefined_layer in [false, true] {
+        let mut frame = graph.begin_frame();
+        let mut desc = TextureDesc::new_2d("max layers", 1, 1, wgpu::TextureFormat::R8Unorm);
+        desc.size.depth_or_array_layers = u32::MAX;
+        let texture = frame.create_texture(desc).unwrap();
+        let view = |base_array_layer, array_layer_count| TextureViewDesc {
+            base_array_layer,
+            array_layer_count,
+            ..Default::default()
+        };
+        for (base, count) in [(u32::MAX, 1), (u32::MAX - 1, 2), (1, u32::MAX)] {
+            assert!(matches!(
+                frame.create_texture_view(texture, view(base, Some(count))),
+                Err(FrameGraphError::InvalidTextureView { .. })
+            ));
+        }
+        let last = frame
+            .create_texture_view(texture, view(u32::MAX - 1, Some(1)))
+            .unwrap();
+        let mut write = frame.compute_pass("write last layer");
+        let _ = write
+            .storage_texture_write(last, WriteContents::Overwrite)
+            .unwrap();
+        let writer = write.finish().unwrap();
+        let base = if include_undefined_layer {
+            u32::MAX - 2
+        } else {
+            u32::MAX - 1
+        };
+        let root = frame
+            .create_texture_view(texture, view(base, None))
+            .unwrap();
+        frame.mark_texture_root(root, RootReason::Output).unwrap();
+        let result = frame.compile(full_options());
+        if include_undefined_layer {
+            assert_eq!(result.unwrap_err().code(), "FG1004");
+        } else {
+            let compiled = result.unwrap();
+            let report = compiled.report().unwrap().full.as_ref().unwrap();
+            assert_eq!(report.roots[0].resolution.producer_node_ids, [writer]);
+            assert_eq!(report.roots[0].range, report.accesses[0].range);
+        }
+    }
+}
+
+#[test]
+fn d3_views_validate_layer_selection_before_normalizing_mip_depth() {
+    for dimension in [None, Some(wgpu::TextureViewDimension::D3)] {
+        let mut graph = FrameGraph::new();
+        let mut frame = graph.begin_frame();
+        let mut desc = TextureDesc::new_2d("volume", 8, 4, wgpu::TextureFormat::R8Unorm);
+        desc.dimension = wgpu::TextureDimension::D3;
+        desc.size.depth_or_array_layers = 7;
+        desc.mip_level_count = 3;
+        let texture = frame.create_texture(desc).unwrap();
+        for (base_array_layer, array_layer_count) in [(2, None), (2, Some(1)), (0, Some(2))] {
+            let result = frame.create_texture_view(
+                texture,
+                TextureViewDesc {
+                    dimension,
+                    base_array_layer,
+                    array_layer_count,
+                    ..Default::default()
+                },
+            );
+            assert!(matches!(
+                result,
+                Err(FrameGraphError::InvalidTextureView { .. })
+            ));
+        }
+        let tail = frame
+            .create_texture_view(
+                texture,
+                TextureViewDesc {
+                    dimension,
+                    base_mip_level: 1,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let resolved = frame.texture_view_desc(tail).unwrap();
+        assert_eq!(resolved.dimension, wgpu::TextureViewDimension::D3);
+        assert_eq!(
+            (resolved.base_array_layer, resolved.array_layer_count),
+            (0, None)
+        );
+        let mut write = frame.command_pass("write");
+        let _ = write
+            .texture_copy_dst(texture, WriteContents::Overwrite)
+            .unwrap();
+        write.finish().unwrap();
+        let mut read = frame.command_pass("read");
+        let _ = read.texture_copy_src(texture).unwrap();
+        let _ = read.sampled_texture(tail).unwrap();
+        read.finish().unwrap();
+        frame.mark_texture_root(tail, RootReason::Output).unwrap();
+        let compiled = frame.compile(full_options()).unwrap();
+        let report = compiled.report().unwrap().full.as_ref().unwrap();
+        let zenfg::ResourceRange::Texture(regions) = &report.views[0].range else {
+            panic!()
+        };
+        assert_eq!(
+            regions
+                .iter()
+                .map(|r| (r.base_mip_level, r.base_slice, r.slice_count))
+                .collect::<Vec<_>>(),
+            [(1, 0, 3), (2, 0, 1)]
+        );
+        let zenfg::ResourceRange::Texture(whole) = &report.accesses[0].range else {
+            panic!("expected whole volume");
+        };
+        assert_eq!(whole[0].slice_count, 7);
+        assert_eq!(&whole[1..], regions);
+        assert_eq!(report.accesses[0].range, report.accesses[1].range);
+        assert_eq!(report.accesses[2].range, report.views[0].range);
+        assert_eq!(report.roots[0].range, report.views[0].range);
+        assert_eq!(report.dependencies.len(), 3);
+        #[cfg(feature = "snapshot")]
+        zenfg::snapshot::create_frame_graph_snapshot(
+            compiled.report().unwrap(),
+            zenfg::snapshot::CreateFrameGraphSnapshotOptions::new(0),
+        )
+        .unwrap();
+    }
 }
 
 #[test]
@@ -1397,6 +1647,64 @@ fn clear_and_copy_native_alignment_validation_is_deferred() {
             size: Some(64),
         })
     ));
+}
+
+#[test]
+fn empty_copies_never_conflict_with_real_writes_in_the_same_pass() {
+    for empty_first in [true, false] {
+        let mut graph = FrameGraph::new();
+        let mut frame = graph.begin_frame();
+        let source = frame
+            .import_buffer(
+                BufferDesc::new("source", 16),
+                ImportBufferOptions::new(InitialContents::Defined),
+            )
+            .unwrap();
+        let target = frame.create_buffer(BufferDesc::new("target", 16)).unwrap();
+        let mut desc = TextureDesc::new_2d("layers", 1, 1, wgpu::TextureFormat::R8Unorm);
+        desc.size.depth_or_array_layers = 4;
+        let src = frame
+            .import_texture(
+                desc.clone(),
+                ImportTextureOptions::new(InitialContents::Defined),
+            )
+            .unwrap();
+        let dst = frame.create_texture(desc).unwrap();
+        let mut copy = frame.copy_pass("paired");
+        for empty in [empty_first, !empty_first] {
+            if empty {
+                for offset in [0, 4, 16] {
+                    copy.copy_buffer_to_buffer(source, offset, target, offset, 0)
+                        .unwrap();
+                }
+            } else {
+                copy.copy_buffer_to_buffer(source, 0, target, 0, 16)
+                    .unwrap();
+            }
+            let mut destination = TextureCopyLocation::new(dst);
+            destination.origin.z = if empty { 2 } else { 0 };
+            copy.copy_texture_to_texture(
+                TextureCopyLocation::new(src),
+                destination,
+                wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: if empty { 0 } else { 4 },
+                },
+            )
+            .unwrap();
+        }
+        copy.finish().unwrap();
+        frame.mark_texture_root(dst, RootReason::Output).unwrap();
+        frame
+            .mark_buffer_root(target, BufferRange::whole(), RootReason::Output)
+            .unwrap();
+        let compiled = frame.compile(full_options()).unwrap();
+        let report = compiled.report().unwrap().full.as_ref().unwrap();
+        assert_eq!(report.accesses.len(), 4);
+        assert_eq!(report.values.len(), 4);
+        assert!(report.dependencies.is_empty());
+    }
 }
 
 #[test]

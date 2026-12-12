@@ -31,7 +31,9 @@ pub struct CompilationSummary {
     pub value_count: usize,
     pub dependency_count: usize,
     pub allocation_count: usize,
+    /// Estimated bytes across retained logical transients, capped at `u64::MAX`.
     pub logical_transient_bytes: u64,
+    /// Estimated bytes across physical allocations, capped at `u64::MAX`.
     pub physical_allocation_bytes: u64,
     pub timings: CompilationTimings,
 }

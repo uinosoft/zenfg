@@ -33,10 +33,11 @@ fn run(scenario: &str, node_count: usize) -> usize {
     match scenario {
         "linear-chain" => linear_chain(node_count),
         "buffer-ranges" => buffer_ranges(node_count),
+        "fragmented-reads" => fragmented_reads(node_count),
         "texture-subresources" => texture_subresources(node_count),
         "allocation-aliasing" => allocation_aliasing(node_count),
         _ => panic!(
-            "unknown scenario {scenario}; expected linear-chain, buffer-ranges, texture-subresources, or allocation-aliasing"
+            "unknown scenario {scenario}; expected linear-chain, buffer-ranges, fragmented-reads, texture-subresources, or allocation-aliasing"
         ),
     }
 }
@@ -102,6 +103,40 @@ fn buffer_ranges(node_count: usize) -> usize {
         .storage_buffer_read(buffer, BufferRange::whole())
         .unwrap();
     read.finish().unwrap();
+    frame
+        .compile(CompileOptions::default())
+        .unwrap()
+        .retained_node_count()
+}
+
+// Split one buffer into k pieces, then read the whole buffer k times before a
+// final overwrite. Only that overwrite survives. 258 nodes corresponds to k=128.
+fn fragmented_reads(node_count: usize) -> usize {
+    let mut graph = FrameGraph::new();
+    let mut frame = graph.begin_frame();
+    let pieces = ((node_count - 2) / 2).max(1);
+    let buffer = frame
+        .create_buffer(BufferDesc::new("ranges", (pieces * 4) as u64))
+        .unwrap();
+    frame
+        .clear_buffer("init", buffer, BufferRange::whole())
+        .unwrap();
+    for index in 0..node_count - 2 {
+        let range = if index < pieces {
+            BufferRange::new((index * 4) as u64, 4)
+        } else {
+            BufferRange::whole()
+        };
+        let mut pass = frame.compute_pass("read");
+        let _ = pass.storage_buffer_read(buffer, range).unwrap();
+        pass.finish().unwrap();
+    }
+    frame
+        .clear_buffer("overwrite", buffer, BufferRange::whole())
+        .unwrap();
+    frame
+        .mark_buffer_root(buffer, BufferRange::whole(), RootReason::Output)
+        .unwrap();
     frame
         .compile(CompileOptions::default())
         .unwrap()

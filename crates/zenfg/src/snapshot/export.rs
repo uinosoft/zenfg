@@ -378,14 +378,7 @@ impl<'a> ExportContext<'a> {
                 let dimension = view
                     .descriptor
                     .dimension
-                    .unwrap_or(match texture.dimension {
-                        wgpu::TextureDimension::D1 => wgpu::TextureViewDimension::D1,
-                        wgpu::TextureDimension::D2 if texture.size.depth_or_array_layers == 1 => {
-                            wgpu::TextureViewDimension::D2
-                        }
-                        wgpu::TextureDimension::D2 => wgpu::TextureViewDimension::D2Array,
-                        wgpu::TextureDimension::D3 => wgpu::TextureViewDimension::D3,
-                    });
+                    .unwrap_or_else(|| texture.default_view_dimension());
                 let mip_level_count = match view.descriptor.mip_level_count {
                     Some(count) => {
                         if count == 0
@@ -516,30 +509,33 @@ impl<'a> ExportContext<'a> {
                     }),
                 ),
             };
-            let texture_view_id = access
-                .view
-                .map(|view| {
-                    let report = self
-                        .full
-                        .views
-                        .iter()
-                        .find(|candidate| candidate.id == view);
-                    if report.is_none_or(|report| report.texture != access.resource) {
+            let texture_view_id = if let Some(view) = access.view {
+                let Some(report) =
+                    self.full.views.iter().find(|candidate| {
+                        candidate.id == view && candidate.texture == access.resource
+                    })
+                else {
+                    return invalid(format!("access {} has an invalid texture view", access.id));
+                };
+                if matches!(
+                    access.role,
+                    AccessRole::TextureCopySrc | AccessRole::TextureCopyDst
+                ) {
+                    // A recording view selects the copied subresources. Snapshot
+                    // represents copies by those regions alone, without a view ID.
+                    if report.range != access.range {
                         return invalid(format!(
-                            "access {} has an invalid texture view",
+                            "texture copy access {} does not match its view range",
                             access.id
                         ));
                     }
-                    Ok(view_id(view.get()))
-                })
-                .transpose()?;
-            if matches!(
-                access.role,
-                AccessRole::TextureCopySrc | AccessRole::TextureCopyDst
-            ) && texture_view_id.is_some()
-            {
-                return invalid(format!("texture copy access {} has a view", access.id));
-            }
+                    None
+                } else {
+                    Some(view_id(view.get()))
+                }
+            } else {
+                None
+            };
 
             match &access.range {
                 ResourceRange::Buffer(range) => {
