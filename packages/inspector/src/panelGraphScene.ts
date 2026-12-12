@@ -8,6 +8,7 @@ import type {
 } from './debugCaptureModel.ts';
 import { formatGpuDuration, labelNode, labelResource } from './panelDomHelpers.ts';
 import { declarationEntrances } from './debugCaptureModel.ts';
+import { GroupPathMap } from './debugGroups.ts';
 import type { GraphFlowRelation, Selection } from './panelTypes.ts';
 import { formatMeasuredGpuWork } from './panelWorkbenchHelpers.ts';
 
@@ -149,12 +150,8 @@ function createFrameFlowScene(
 ): GraphScene {
     const interaction = createMutableInteractionIndex();
     const segmentByNodeId = executionSegmentByNodeId(snapshot);
-    const groupsById = new Map(snapshot.debugGroups.map((group) => [group.id, group]));
+    const groupsById = snapshot.groupById;
     const useGroups = groupsEnabled && snapshot.debugGroups.length > 0;
-    const isExpanded = (group: FrameGraphDebugGroup) => expandedGroupPaths.has(group.pathKey);
-    const hasVisibleAncestors = (group: FrameGraphDebugGroup) => group.ancestorIds
-        .slice(0, -1)
-        .every((id) => isExpanded(groupsById.get(id)!));
     const retainedIds = new Set(snapshot.nodes.map((node) => node.id));
     const usedResourceIds = new Set([
         ...snapshot.accessEdges.filter((access) => retainedIds.has(access.nodeId)).map((access) => access.resource.id),
@@ -162,42 +159,58 @@ function createFrameFlowScene(
     ]);
     const resources = showResourceDeclarations ? snapshot.resources.filter((resource) => usedResourceIds.has(resource.id)) : [];
     const populatedGroupIds = new Set<string>();
-    for (const item of [...snapshot.nodes, ...resources]) {
-        for (const id of groupsById.get(item.debugGroupId ?? '')?.ancestorIds ?? []) populatedGroupIds.add(id);
+    const includedGroups: FrameGraphDebugGroup[] = [];
+    const collapsedByGroup = new Map<string, FrameGraphDebugGroup>();
+    const hiddenSelections = new Map<string, string[]>();
+    if (useGroups) {
+        for (const item of [...snapshot.nodes, ...resources]) {
+            if (item.debugGroupId) populatedGroupIds.add(item.debugGroupId);
+        }
+        // Parents precede children. Propagate membership up once, then carry
+        // the first collapsed ancestor down without expanding hidden paths.
+        for (let i = snapshot.debugGroups.length - 1; i >= 0; i--) {
+            const group = snapshot.debugGroups[i]!;
+            if (group.parentId && populatedGroupIds.has(group.id)) populatedGroupIds.add(group.parentId);
+        }
+        for (const group of snapshot.debugGroups) {
+            if (!populatedGroupIds.has(group.id)) continue;
+            const ancestor = group.parentId && collapsedByGroup.get(group.parentId);
+            if (ancestor) {
+                collapsedByGroup.set(group.id, ancestor);
+                hiddenSelections.set(group.id, [graphGroupElementId(ancestor.pathKey)]);
+            } else {
+                includedGroups.push(group);
+                if (!expandedGroupPaths.has(group.pathKey)) collapsedByGroup.set(group.id, group);
+            }
+        }
     }
-    const visibleResources = resources.filter((resource) => !useGroups || resource.debugGroupId === undefined
-        || groupsById.get(resource.debugGroupId)!.ancestorIds.every((id) => isExpanded(groupsById.get(id)!)));
-    const includedGroups = useGroups
-        ? snapshot.debugGroups.filter((group) => populatedGroupIds.has(group.id) && hasVisibleAncestors(group))
-        : [];
-    const includedGroupIds = new Set(includedGroups.map((group) => group.id));
+    const visibleResources = resources.filter((resource) => !resource.debugGroupId || !collapsedByGroup.has(resource.debugGroupId));
     const representedNodeIdsByGroupId = new Map<string, string[]>();
-    for (const node of snapshot.nodes) {
-        const group = node.debugGroupId === undefined ? undefined : groupsById.get(node.debugGroupId);
-        for (const groupId of group?.ancestorIds ?? []) {
+    if (useGroups) for (const node of snapshot.nodes) {
+        let groupId = node.debugGroupId;
+        if (groupId) groupId = collapsedByGroup.get(groupId)?.id ?? groupId;
+        while (groupId !== undefined) {
             const represented = representedNodeIdsByGroupId.get(groupId) ?? [];
             represented.push(node.id);
             representedNodeIdsByGroupId.set(groupId, represented);
+            groupId = groupsById.get(groupId)!.parentId;
         }
     }
-    const visiblePasses = snapshot.nodes.filter((node) => {
-        if (!useGroups || node.debugGroupId === undefined) return true;
-        return groupsById.get(node.debugGroupId)!.ancestorIds.every((id) => isExpanded(groupsById.get(id)!));
-    });
-    const visiblePassIds = new Set(visiblePasses.map((node) => node.id));
+    const visiblePasses = snapshot.nodes.filter((node) => !node.debugGroupId || !collapsedByGroup.has(node.debugGroupId));
     const includedGroupsByParentId = indexByOptionalId(includedGroups, (group) => group.parentId);
     const visiblePassesByGroupId = indexByOptionalId(visiblePasses, (node) => node.debugGroupId);
+    const visibleResourcesByGroupId = indexByOptionalId(visibleResources, (resource) => resource.debugGroupId);
 
     const groupNodes: GroupSceneNode[] = includedGroups.map((group) => {
         const id = graphGroupElementId(group.pathKey);
-        const collapsed = !isExpanded(group);
+        const collapsed = collapsedByGroup.has(group.id);
         const representedNodeIds = representedNodeIdsByGroupId.get(group.id) ?? [];
         const childNodeIds = collapsed ? [] : [
             ...(includedGroupsByParentId.get(group.id) ?? [])
                 .map((child) => graphGroupElementId(child.pathKey)),
             ...(visiblePassesByGroupId.get(group.id) ?? [])
                 .map((node) => passElementId(node.id)),
-            ...visibleResources.filter((resource) => resource.debugGroupId === group.id).map((resource) => resourceElementId(resource.id)),
+            ...(visibleResourcesByGroupId.get(group.id) ?? []).map((resource) => resourceElementId(resource.id)),
         ];
         const node: GroupSceneNode = {
             id,
@@ -207,11 +220,11 @@ function createFrameFlowScene(
             label: createGroupLabel(group, collapsed),
             overviewLabel: `${collapsed ? '▸' : '▾'} ${group.label.replace(/\s+/g, ' ').trim()}`,
             title: createGroupTitle(group, snapshot),
-            parentId: group.parentId !== undefined && includedGroupIds.has(group.parentId)
+            parentId: group.parentId !== undefined
                 ? graphGroupElementId(groupsById.get(group.parentId)!.pathKey)
                 : undefined,
             collapsed,
-            depthBand: group.ancestorIds.length % 2 as 0 | 1,
+            depthBand: (group.depth + 1) % 2 as 0 | 1,
             childNodeIds,
             representedNodeIds,
             retainedNodeCount: group.summary.retainedNodeCount,
@@ -257,34 +270,16 @@ function createFrameFlowScene(
 
     const representativeByNodeId = new Map<string, GraphSceneElementId>();
     for (const node of snapshot.nodes) {
-        if (visiblePassIds.has(node.id)) {
-            representativeByNodeId.set(node.id, passElementId(node.id));
-            continue;
-        }
-        const group = groupsById.get(node.debugGroupId!)!;
-        const collapsedAncestorId = group.ancestorIds.find((id) => !isExpanded(groupsById.get(id)!));
-        representativeByNodeId.set(node.id, graphGroupElementId(groupsById.get(collapsedAncestorId!)!.pathKey));
-    }
-
-    for (const node of snapshot.nodes) {
-        const representative = representativeByNodeId.get(node.id)!;
+        const collapsed = node.debugGroupId && collapsedByGroup.get(node.debugGroupId);
+        const representative = collapsed ? graphGroupElementId(collapsed.pathKey) : passElementId(node.id);
+        representativeByNodeId.set(node.id, representative);
         setSelectionElements(interaction, { kind: 'node', id: node.id }, [representative]);
-    }
-    if (useGroups) {
-        for (const group of snapshot.debugGroups) {
-            if (includedGroupIds.has(group.id) || !populatedGroupIds.has(group.id)) continue;
-            const collapsedAncestorId = group.ancestorIds.find((id) => !isExpanded(groupsById.get(id)!));
-            if (collapsedAncestorId !== undefined) {
-                const representative = graphGroupElementId(groupsById.get(collapsedAncestorId)!.pathKey);
-                setSelectionElements(interaction, { kind: 'group', pathKey: group.pathKey }, [representative]);
-            }
-        }
     }
 
     const representativeByResourceId = new Map<string, string>();
     for (const resource of resources) {
-        const collapsed = useGroups ? groupsById.get(resource.debugGroupId ?? '')?.ancestorIds.find((id) => !isExpanded(groupsById.get(id)!)) : undefined;
-        const representative = collapsed ? graphGroupElementId(groupsById.get(collapsed)!.pathKey) : resourceElementId(resource.id);
+        const collapsed = resource.debugGroupId && collapsedByGroup.get(resource.debugGroupId);
+        const representative = collapsed ? graphGroupElementId(collapsed.pathKey) : resourceElementId(resource.id);
         representativeByResourceId.set(resource.id, representative);
     }
     const resourceNodes: ResourceSceneNode[] = visibleResources.map((resource) => {
@@ -397,13 +392,20 @@ function createFrameFlowScene(
         setSelectionElements(interaction, selection, elements);
         interaction.hoverElementIdsBySelection.set(selectionKey(selection), [...elements]);
     }
-    return finalizeScene([...groupNodes, ...passNodes, ...resourceNodes, ...rootNodes], edges, interaction);
+    const primary = interaction.primaryElementIdsBySelection;
+    const primaryElementIdsBySelection = !hiddenSelections.size ? primary : new GroupPathMap(
+        hiddenSelections,
+        (id) => graphGroupElementId(groupsById.get(id)!.pathKey),
+        (key) => key.startsWith('group:') ? snapshot.groupByPathKey.get(key.slice('group:'.length))?.id : undefined,
+        primary,
+    );
+    return finalizeScene([...groupNodes, ...passNodes, ...resourceNodes, ...rootNodes], edges, { ...interaction, primaryElementIdsBySelection });
 }
 
 function finalizeScene(
     nodes: readonly GraphSceneNode[],
     edges: readonly GraphSceneEdge[],
-    interaction: MutableInteractionIndex,
+    interaction: GraphSceneInteractionIndex,
 ): GraphScene {
     const topologyKey = JSON.stringify({
         nodes: nodes.map((node) => [node.id, node.kind, node.parentId, node.kind === 'group' ? node.collapsed : undefined]),
@@ -681,7 +683,7 @@ function createResourceTitle(
 
 function debugGroupPathForId(groupId: string | undefined, snapshot: FrameGraphDebugViewModel): string {
     if (groupId === undefined) return '-';
-    return snapshot.debugGroups.find((group) => group.id === groupId)?.path.join(' / ') ?? `#${groupId}`;
+    return snapshot.groupById.get(groupId)?.path.join(' / ') ?? `#${groupId}`;
 }
 
 function executionSegmentByNodeId(snapshot: FrameGraphDebugViewModel) {
