@@ -41,11 +41,15 @@ jobs:
           key: pnpm-${{ steps.pnpm-cache.outputs.version }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', '.node-version') }}
       - run: pnpm --version
       - run: pnpm install --frozen-lockfile
+      # typecheck runs build:packages. Share that clean build within this job
+      # only. Package validation still exercises the independent prepack hooks.
       - run: pnpm run typecheck
+      - run: pnpm test
+        env:
+          ZENFG_TEST_AFTER_TYPECHECK: '1'
       - run: pnpm run docs:check
       - run: pnpm run docs:test
-      - run: pnpm test
-      - run: pnpm run build
+      - run: pnpm run build:site
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm run docs:test:browser
       - run: pnpm run pack:check
