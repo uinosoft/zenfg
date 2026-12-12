@@ -11,6 +11,7 @@ import type {
 	FrameGraphSnapshotTextureRegion,
 	FrameGraphSnapshotWriteContents,
 } from '@zenfg/snapshot';
+import { buildDebugGroups } from './debugGroups.ts';
 
 type ResourceAccessMode = 'read' | 'write';
 
@@ -239,9 +240,6 @@ export function createDebugViewModel(
 	const gpuTiming = snapshot.timings.gpu;
 	const cpuTimings = new Map(snapshot.timings.cpu.status === 'available' ? snapshot.timings.cpu.nodes.map(node => [node.nodeId, node.durationMicros]) : []);
 	const resourcePool = snapshot.memory.poolReport;
-	const normalizedGroups = normalizeDebugGroups(compilation);
-	const knownGroupIds = new Set(normalizedGroups.map((group) => group.id));
-	validateDebugGroupReferences(compilation, knownGroupIds);
 	const resourcesById = new Map(compilation.resources.map((resource) => [resource.id, resource]));
 	const resourceRef = (resourceId: string): FrameGraphDebugResourceRef => {
         const resource = resourcesById.get(resourceId);
@@ -357,15 +355,11 @@ export function createDebugViewModel(
 		...segment,
 		index: segment.order,
 	}));
-	const debugGroups = buildDebugGroupSummaries({
-		groups: normalizedGroups,
-		nodes,
-		culledNodes,
-		resources,
-		accessEdges,
-		edges,
-		roots,
-		executionSegments,
+	const resourceById = new Map(resources.map((resource) => [resource.id, resource]));
+	const { debugGroups, groupById, groupByPathKey } = buildDebugGroups({
+		groups: compilation.groups,
+		nodes, culledNodes, resourceById, accessEdges, edges, roots, executionSegments,
+		entrances: compilation.groups.length ? declarationEntrances(nodes, accessEdges, edges) : [],
 	});
 	const nodeById = new Map(nodes.map((node) => [node.id, node]));
 	const canonicalNodeById = new Map(compilation.nodes.map((node) => [node.id, node]));
@@ -380,9 +374,6 @@ export function createDebugViewModel(
 			index.set(id, entries);
 		}
 	}
-	const resourceById = new Map(resources.map((resource) => [resource.id, resource]));
-	const groupById = new Map(debugGroups.map((group) => [group.id, group]));
-	const groupByPathKey = new Map(debugGroups.map((group) => [group.pathKey, group]));
 	const allocationById = new Map(physicalAllocations.map((allocation) => [allocation.id, allocation]));
 	const textureViewById = new Map(compilation.textureViews.map((view) => [view.id, view]));
 	const segmentByNodeId = new Map<string, FrameGraphDebugExecutionSegment>();
@@ -493,73 +484,6 @@ function sumKnown(values: readonly (number | undefined)[]): number | undefined {
 	return total;
 }
 
-type NormalizedDebugGroup = Omit<FrameGraphDebugGroup, 'summary'>;
-
-function normalizeDebugGroups(compilation: FrameGraphSnapshot['graph']): NormalizedDebugGroup[] {
-	const rawGroups = compilation.groups;
-	const rawById = new Map<string, FrameGraphSnapshot['graph']['groups'][number]>();
-	const identityLabelsById = new Map<string, string>();
-	const siblingOccurrences = new Map<string, number>();
-	const nextOccurrenceByParent = new Map<string | undefined, Map<string, number>>();
-	for (const group of rawGroups) {
-		if (rawById.has(group.id)) {
-			throw new Error(`Compilation report contains duplicate debug group id ${group.id}.`);
-		}
-		const identityLabel = group.label.trim() || group.id;
-		identityLabelsById.set(group.id, identityLabel);
-		rawById.set(group.id, { ...group, label: group.label.trim() ? group.label : group.id });
-		const nextOccurrenceByLabel = nextOccurrenceByParent.get(group.parentId) ?? new Map<string, number>();
-		const occurrence = nextOccurrenceByLabel.get(identityLabel) ?? 0;
-		siblingOccurrences.set(group.id, occurrence);
-		nextOccurrenceByLabel.set(identityLabel, occurrence + 1);
-		nextOccurrenceByParent.set(group.parentId, nextOccurrenceByLabel);
-	}
-
-	const normalizedById = new Map<string, NormalizedDebugGroup>();
-	const identityPathById = new Map<string, readonly (readonly [label: string, siblingOccurrence: number])[]>();
-	const visiting = new Set<string>();
-	const resolve = (id: string): NormalizedDebugGroup => {
-		const existing = normalizedById.get(id);
-		if (existing) return existing;
-		const raw = rawById.get(id);
-		if (!raw) throw new Error(`Compilation report references unknown debug group ${id}.`);
-		if (visiting.has(id)) throw new Error(`Compilation report debug group ${id} has a parent cycle.`);
-		visiting.add(id);
-		const parent = raw.parentId === undefined ? undefined : resolve(raw.parentId);
-		const path = [...(parent?.path ?? []), raw.label];
-		const identityPath = [
-			...(raw.parentId === undefined ? [] : identityPathById.get(raw.parentId)!),
-			[identityLabelsById.get(raw.id)!, siblingOccurrences.get(raw.id)!] as const,
-		];
-		const ancestorIds = [...(parent?.ancestorIds ?? []), raw.id];
-		const normalized: NormalizedDebugGroup = {
-			id: raw.id,
-			parentId: raw.parentId,
-			label: raw.label,
-			path,
-			pathKey: JSON.stringify(identityPath),
-			depth: path.length - 1,
-			ancestorIds,
-		};
-		visiting.delete(id);
-		identityPathById.set(id, identityPath);
-		normalizedById.set(id, normalized);
-		return normalized;
-	};
-	return rawGroups.map((group) => resolve(group.id));
-}
-
-function validateDebugGroupReferences(
-	compilation: FrameGraphSnapshot['graph'],
-	knownGroupIds: ReadonlySet<string>,
-): void {
-	for (const entry of [...compilation.nodes, ...compilation.resources]) {
-		if (entry.groupId !== undefined && !knownGroupIds.has(entry.groupId)) {
-			throw new Error(`Compilation report references unknown debug group ${entry.groupId}.`);
-		}
-	}
-}
-
 /** Declaration boundaries are topological, not per-range initial-value provenance. */
 export function declarationEntrances(
 	nodes: readonly FrameGraphDebugNode[],
@@ -574,95 +498,5 @@ export function declarationEntrances(
 		if (!retained.has(access.nodeId) || incoming.has(key) || seen.has(key)) return false;
 		seen.add(key);
 		return true;
-	});
-}
-
-function buildDebugGroupSummaries(input: {
-	readonly groups: readonly NormalizedDebugGroup[];
-	readonly nodes: readonly FrameGraphDebugNode[];
-	readonly culledNodes: readonly FrameGraphDebugCulledNode[];
-	readonly resources: readonly FrameGraphDebugResource[];
-	readonly accessEdges: readonly FrameGraphDebugAccessEdge[];
-	readonly edges: readonly FrameGraphDebugEdge[];
-	readonly roots: readonly FrameGraphDebugRoot[];
-	readonly executionSegments: readonly FrameGraphDebugExecutionSegment[];
-}): FrameGraphDebugGroup[] {
-	const groupsById = new Map(input.groups.map((group) => [group.id, group]));
-	const resourcesById = new Map(input.resources.map((resource) => [resource.id, resource]));
-	const entrances = declarationEntrances(input.nodes, input.accessEdges, input.edges);
-	const isInGroup = (candidateId: string | undefined, groupId: string) => (
-		candidateId !== undefined && groupsById.get(candidateId)?.ancestorIds.includes(groupId) === true
-	);
-
-	return input.groups.map((group): FrameGraphDebugGroup => {
-		const retained = input.nodes.filter((node) => isInGroup(node.debugGroupId, group.id));
-		const culled = input.culledNodes.filter((entry) => isInGroup(entry.node.debugGroupId, group.id));
-		const retainedIds = new Set(retained.map((node) => node.id));
-		const allIds = new Set([...retainedIds, ...culled.map((entry) => entry.node.id)]);
-		const nodeKindCounts: Partial<Record<FrameGraphSnapshotNodeKind, number>> = {};
-		for (const node of [...retained, ...culled.map((entry) => entry.node)]) {
-			nodeKindCounts[node.kind] = (nodeKindCounts[node.kind] ?? 0) + 1;
-		}
-
-		const inputIds = new Set<string>();
-		const outputIds = new Set<string>();
-		for (const edge of input.edges) {
-			const fromInside = retainedIds.has(edge.fromNodeId);
-			const toInside = retainedIds.has(edge.toNodeId);
-			if (!fromInside && toInside) inputIds.add(edge.resource.id);
-			if (fromInside && !toInside) outputIds.add(edge.resource.id);
-		}
-		for (const access of entrances) {
-			const fromInside = isInGroup(resourcesById.get(access.resource.id)?.debugGroupId, group.id);
-			const toInside = retainedIds.has(access.nodeId);
-			if (!fromInside && toInside) inputIds.add(access.resource.id);
-			if (fromInside && !toInside) outputIds.add(access.resource.id);
-		}
-		const outputRoots: FrameGraphDebugRoot[] = [];
-		for (const root of input.roots) {
-			if (!root.resource) continue;
-			if (root.resolution?.producerNodeIds.some((id) => retainedIds.has(id))
-				|| root.resolution?.usesInitialContents && isInGroup(resourcesById.get(root.resource.id)?.debugGroupId, group.id)) {
-				outputIds.add(root.resource.id);
-				outputRoots.push(root);
-			}
-		}
-
-		const registeredTransient = input.resources.filter((resource) => resource.origin === 'transient'
-			&& isInGroup(resource.debugGroupId, group.id));
-		const registeredTransientIds = new Set(registeredTransient.map((resource) => resource.id));
-		const accessedTransientIds = new Set(input.accessEdges
-			.filter((access) => allIds.has(access.nodeId) && registeredTransientIds.has(access.resource.id))
-			.map((access) => access.resource.id));
-		const allocationIds = new Set(registeredTransient.flatMap((resource) => (
-			resource.physicalResourceId === undefined ? [] : [resource.physicalResourceId]
-		)));
-		const segmentIds = new Set(input.executionSegments
-			.filter((segment) => segment.nodeIds.some((id) => retainedIds.has(id)))
-			.map((segment) => segment.index));
-		const timingEligible = retained.filter((node) => node.kind === 'render' || node.kind === 'compute');
-		const timed = timingEligible.filter((node) => node.gpuDurationMicros !== undefined);
-
-		return {
-			...group,
-			summary: {
-				retainedNodeCount: retained.length,
-				culledNodeCount: culled.length,
-				nodeKindCounts,
-				inputResources: [...inputIds].map((id) => resourcesById.get(id)!).filter(Boolean),
-				outputResources: [...outputIds].map((id) => resourcesById.get(id)!).filter(Boolean),
-				outputRoots,
-				registeredTransientResourceCount: registeredTransient.length,
-				accessedTransientResourceCount: accessedTransientIds.size,
-				physicalAllocationCount: allocationIds.size,
-				executionSegmentCount: segmentIds.size,
-				externalSubmissionCount: retained.filter((node) => node.kind === 'external-submission').length,
-				gpuWorkDurationMicros: timed.reduce((sum, node) => sum + node.gpuDurationMicros!, 0),
-				timedNodeCount: timed.length,
-				cpuTimedNodeCount: retained.filter(node => node.cpuDurationMicros !== undefined).length,
-				cpuWorkDurationMicros: retained.reduce((sum, node) => sum + (node.cpuDurationMicros ?? 0), 0),
-				timingEligibleNodeCount: timingEligible.length,
-			},
-		};
 	});
 }

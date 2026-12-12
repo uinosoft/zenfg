@@ -11,7 +11,8 @@ type OwnedHandle = { readonly [handleOwner]: object };
 
 function withOwner<T extends object>(handle: T, owner: object): T {
 	Object.defineProperty(handle, handleOwner, { value: owner });
-	return handle;
+	// The compiled plan uses these readonly IDs as lookup keys across executions.
+	return Object.freeze(handle);
 }
 
 export function makeTextureHandle(id: number, label: string | undefined, owner: object): TextureHandle {

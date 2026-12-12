@@ -1,3 +1,5 @@
+import type { GpuProfilerState } from './gpuProfiler.ts';
+import type { ResourcePool } from './resourcePool.ts';
 import type {
 	BufferAccess,
 	BufferDesc,
@@ -7,7 +9,6 @@ import type {
 	ComputeEncodeContext,
 	CopyOperation,
 	ExternalSubmissionContext,
-	NodeKind,
 	RenderEncodeContext,
 	ResourceAccess,
 	ResourceAccessMode,
@@ -87,7 +88,6 @@ export type InternalTextureView = {
 	readonly desc: NormalizedTextureViewDesc;
 	readonly descriptor: GPUTextureViewDescriptor;
 	readonly region: InternalTextureRegion;
-	requiredUsage: GPUTextureUsageFlags;
 };
 
 export type InternalResource =
@@ -98,7 +98,6 @@ export type InternalResource =
 		readonly initialContents: InitialContents;
 		readonly desc: TextureDesc;
 		readonly physical?: GPUTexture;
-		requiredUsage: GPUTextureUsageFlags;
 	}
 	| {
 		readonly handle: BufferHandle;
@@ -107,7 +106,6 @@ export type InternalResource =
 		readonly initialContents: InitialContents;
 		readonly desc: BufferDesc;
 		readonly physical?: GPUBuffer;
-		requiredUsage: GPUBufferUsageFlags;
 	};
 
 export type InternalAccess = {
@@ -156,29 +154,51 @@ export type InternalClearBufferOperation = {
 	readonly size: GPUSize64;
 };
 
-export type InternalNode = {
-	readonly id: number;
-	readonly kind: NodeKind;
+export type FrameGraphRuntimeState = {
+	readonly device: GPUDevice;
+	readonly pool: ResourcePool;
+	readonly gpuProfiler: GpuProfilerState;
+	readonly scopeOwner: object;
+	nextScopeIndex: number;
+	isMaintainingPool: boolean;
+	isExecuting: boolean;
+	isDestroyed: boolean;
+};
+
+export type InternalNodeDesc = {
 	readonly label?: string;
 	readonly accesses: readonly InternalAccess[];
 	readonly uses: readonly InternalUse[];
 	readonly sideEffect: boolean;
-	readonly renderPass?: {
-		readonly colorAttachments: readonly InternalRenderColorAttachment[];
-		readonly depthStencilAttachment?: InternalRenderDepthStencilAttachment;
-		readonly webgpuDescriptorEntries?: readonly (readonly [string, unknown])[];
-	};
-	readonly copyOperations?: readonly InternalCopyOperation[];
-	readonly clearBufferOperations?: readonly InternalClearBufferOperation[];
-	readonly renderEncode?: SynchronousCallback<RenderEncodeContext>;
-	readonly computeEncode?: SynchronousCallback<ComputeEncodeContext>;
-	readonly commandEncode?: SynchronousCallback<CommandEncodeContext>;
-	readonly externalSubmit?: SynchronousCallback<ExternalSubmissionContext>;
-};
+} & (
+	| {
+		readonly kind: 'render';
+		readonly renderPass: {
+			readonly colorAttachments: readonly InternalRenderColorAttachment[];
+			readonly depthStencilAttachment?: InternalRenderDepthStencilAttachment;
+			readonly webgpuDescriptorEntries?: readonly (readonly [string, unknown])[];
+		};
+		readonly renderEncode?: SynchronousCallback<RenderEncodeContext>;
+	}
+	| { readonly kind: 'compute'; readonly computeEncode?: SynchronousCallback<ComputeEncodeContext> }
+	| { readonly kind: 'copy'; readonly copyOperations: readonly InternalCopyOperation[] }
+	| { readonly kind: 'clear-buffer'; readonly clearBufferOperations: readonly InternalClearBufferOperation[] }
+	| { readonly kind: 'command'; readonly commandEncode?: SynchronousCallback<CommandEncodeContext> }
+	| { readonly kind: 'external-submission'; readonly externalSubmit: SynchronousCallback<ExternalSubmissionContext> }
+);
+
+export type InternalNode = InternalNodeDesc & { readonly id: number };
+export type InternalNodeOf<K extends InternalNode['kind']> = Extract<InternalNode, { kind: K }>;
 
 export type PhysicalAllocation = {
 	readonly id: number;
 	readonly kind: ResourceKind;
 	readonly key: string;
 	readonly resourceIds: readonly number[];
+};
+
+export type ResourceResolver = (handle: ResourceHandle) => InternalResource;
+
+export type CompiledTextureView = Pick<InternalTextureView, 'texture' | 'descriptor'> & {
+	readonly requiredUsage: GPUTextureUsageFlags;
 };

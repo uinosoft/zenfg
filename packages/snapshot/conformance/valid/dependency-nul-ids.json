@@ -1,0 +1,38 @@
+{
+  "format": "zenfg.frame-graph-snapshot",
+  "version": { "major": 1, "minor": 2 },
+  "producer": { "name": "fixture" },
+  "capture": { "frameIndex": 0 },
+  "graph": {
+    "groups": [],
+    "nodes": [
+      { "id": "node:a", "kind": "compute", "sideEffect": false, "recordingOrder": 0, "compileState": { "status": "retained", "executionOrder": 0 } },
+      { "id": "node:a\u0000node:b", "kind": "compute", "sideEffect": false, "recordingOrder": 1, "compileState": { "status": "retained", "executionOrder": 1 } },
+      { "id": "node:b\u0000node:c", "kind": "compute", "sideEffect": true, "recordingOrder": 2, "compileState": { "status": "retained", "executionOrder": 2 } },
+      { "id": "node:c", "kind": "compute", "sideEffect": true, "recordingOrder": 3, "compileState": { "status": "retained", "executionOrder": 3 } }
+    ],
+    "resources": [{ "id": "resource:data", "kind": "buffer", "origin": "transient", "initialContents": "undefined", "usageFlags": ["storage"], "descriptor": { "kind": "buffer", "size": 16 } }],
+    "textureViews": [],
+    "accesses": [
+      { "id": "access:0", "nodeId": "node:a", "resourceId": "resource:data", "mode": "write", "contents": "overwrite", "producesValue": true, "access": "buffer-storage-write", "bufferRange": { "offset": 0, "size": 8 } },
+      { "id": "access:1", "nodeId": "node:a\u0000node:b", "resourceId": "resource:data", "mode": "write", "contents": "overwrite", "producesValue": true, "access": "buffer-storage-write", "bufferRange": { "offset": 8 } },
+      { "id": "access:2", "nodeId": "node:b\u0000node:c", "resourceId": "resource:data", "mode": "read", "producesValue": false, "access": "buffer-storage-read", "bufferRange": { "offset": 0, "size": 8 } },
+      { "id": "access:3", "nodeId": "node:c", "resourceId": "resource:data", "mode": "read", "producesValue": false, "access": "buffer-storage-read", "bufferRange": { "offset": 8 } }
+    ],
+    "dependencies": [
+      { "fromNodeId": "node:a", "toNodeId": "node:b\u0000node:c", "resourceId": "resource:data", "kind": "value" },
+      { "fromNodeId": "node:a\u0000node:b", "toNodeId": "node:c", "resourceId": "resource:data", "kind": "value" }
+    ],
+    "roots": [
+      { "reason": "output", "resourceId": "resource:data", "range": { "kind": "buffer", "offset": 4, "size": 8 },
+        "resolution": { "producerNodeIds": ["node:a", "node:a\u0000node:b"], "usesInitialContents": false } },
+      { "reason": "side-effect", "nodeId": "node:b\u0000node:c" },
+      { "reason": "side-effect", "nodeId": "node:c" }
+    ],
+    "segments": [{ "id": "segment:0", "order": 0, "kind": "frame-graph", "nodeIds": ["node:a", "node:a\u0000node:b", "node:b\u0000node:c", "node:c"] }]
+  },
+  "memory": { "allocationReport": { "status": "unavailable", "reason": "not-requested" }, "poolReport": { "status": "unavailable", "reason": "not-requested" } },
+  "timings": { "cpu": { "status": "unavailable", "reason": "not-requested" }, "gpu": { "status": "unavailable", "reason": "not-requested" } },
+  "diagnostics": [],
+  "extensions": {}
+}

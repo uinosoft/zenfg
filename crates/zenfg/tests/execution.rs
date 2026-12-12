@@ -1024,6 +1024,135 @@ fn render_supports_multiple_color_attachments_and_a_pure_depth_pass() {
 }
 
 #[test]
+fn executable_copies_reject_unmatched_accesses_before_submitting_any_segment() {
+    let (device, queue) = noop_device();
+    for manual_texture in [false, true] {
+        let mut graph = FrameGraph::with_device(&device);
+        let mut frame = graph.begin_frame();
+        let source = frame.create_buffer(BufferDesc::new("source", 16)).unwrap();
+        let target = frame.create_buffer(BufferDesc::new("target", 16)).unwrap();
+        let usage = wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST;
+        let native = native_buffer(&device, 16, usage);
+        let readback = frame
+            .import_buffer(
+                BufferDesc::new("readback", 16),
+                ImportBufferOptions {
+                    initial_contents: InitialContents::Undefined,
+                    exposed_usage: Some(usage),
+                },
+            )
+            .unwrap();
+        frame.bind_imported_buffer(readback, &native).unwrap();
+        let texture = frame
+            .create_texture(TextureDesc::new_2d(
+                "texture",
+                1,
+                1,
+                wgpu::TextureFormat::Rgba8Unorm,
+            ))
+            .unwrap();
+        frame
+            .clear_buffer("init", source, BufferRange::whole())
+            .unwrap();
+        frame
+            .external_submission("must not run")
+            .finish_external(|_| panic!("preflight must run before external submission"))
+            .unwrap();
+
+        let mut copy = frame.copy_pass("mixed");
+        if manual_texture {
+            let _ = copy
+                .texture_copy_dst(texture, WriteContents::Overwrite)
+                .unwrap();
+        }
+        copy.copy_buffer_to_buffer(source, 0, target, 0, 16)
+            .unwrap();
+        if !manual_texture {
+            let _ = copy
+                .buffer_copy_dst(readback, BufferRange::whole(), WriteContents::Overwrite)
+                .unwrap();
+        }
+        let pass = copy.finish().unwrap();
+        let expected = if manual_texture {
+            frame
+                .mark_texture_root(texture, RootReason::Output)
+                .unwrap();
+            texture.id()
+        } else {
+            frame.mark_readback(readback, BufferRange::whole()).unwrap();
+            readback.id()
+        };
+        let error = frame
+            .compile(CompileOptions::default())
+            .unwrap()
+            .execute(&queue)
+            .unwrap_err();
+        assert!(matches!(error, FrameGraphError::InvalidNodeOperation {
+            pass: actual, resource: Some(resource), ..
+        } if actual == pass && resource == expected));
+        assert_eq!(graph.resource_pool_stats().acquire_count, 0);
+    }
+}
+
+#[test]
+fn copy_preflight_accepts_recovered_and_empty_operations_and_writes_readback() {
+    let (device, queue) = noop_device();
+    let usage = wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST;
+    let native = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 16,
+        usage,
+        mapped_at_creation: true,
+    });
+    native
+        .slice(..)
+        .get_mapped_range_mut()
+        .unwrap()
+        .copy_from_slice(&[27; 16]);
+    native.unmap();
+    let mut graph = FrameGraph::with_device(&device);
+    let mut frame = graph.begin_frame();
+    let source = frame.create_buffer(BufferDesc::new("source", 16)).unwrap();
+    let readback = frame
+        .import_buffer(
+            BufferDesc::new("readback", 16),
+            ImportBufferOptions {
+                initial_contents: InitialContents::Undefined,
+                exposed_usage: Some(usage),
+            },
+        )
+        .unwrap();
+    frame.bind_imported_buffer(readback, &native).unwrap();
+    frame
+        .clear_buffer("init", source, BufferRange::whole())
+        .unwrap();
+    let mut copy = frame.copy_pass("recovered");
+    copy.copy_buffer_to_buffer(source, 0, readback, 0, 8)
+        .unwrap();
+    assert!(matches!(
+        copy.copy_buffer_to_buffer(source, 0, readback, 0, 8),
+        Err(FrameGraphError::ConflictingAccesses { .. })
+    ));
+    copy.copy_buffer_to_buffer(source, 4, readback, 4, 0)
+        .unwrap();
+    copy.copy_buffer_to_buffer(source, 8, readback, 8, 8)
+        .unwrap();
+    copy.finish().unwrap();
+    frame.mark_readback(readback, BufferRange::whole()).unwrap();
+    frame
+        .compile(CompileOptions::default())
+        .unwrap()
+        .execute(&queue)
+        .unwrap();
+    native
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, |result| result.unwrap());
+    device.poll(wgpu::PollType::Poll).unwrap();
+    assert_eq!(&native.slice(..).get_mapped_range().unwrap()[..], &[0; 16]);
+    native.unmap();
+}
+
+#[test]
 fn declarative_copy_directions_and_clear_encode() {
     let (device, queue) = noop_device();
     let source_usage = wgpu::BufferUsages::COPY_SRC;

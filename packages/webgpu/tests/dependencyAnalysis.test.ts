@@ -190,6 +190,100 @@ test('access declaration order does not change read-write resource semantics', (
 	assert.throws(() => invalidTexture.compile({ report: true }).compilationReport, /read before it is produced/);
 });
 
+test('overlapping writes consume the pre-node buffer value regardless of declaration order', () => {
+	for (const imported of [false, true]) {
+		for (const overwriteFirst of [false, true]) {
+			for (const report of [false, true]) {
+				const graph = new FrameGraph(mockDevice()).beginFrame();
+				const target = imported ? graph.importBuffer(buffer('history')) : graph.createBuffer({ size: 64 });
+				const overwrite = graph.use(target, BufferAccess.StorageWrite, { contents: 'overwrite' });
+				const preserve = graph.use(target, BufferAccess.StorageWrite, {
+					range: { offset: 16, size: 16 }, contents: 'preserve',
+				});
+				const executed: string[] = [];
+				graph.command({
+					label: 'init', sideEffect: false, uses: [overwrite],
+					encode: () => { executed.push('init'); },
+				});
+				graph.command({
+					label: 'update', uses: overwriteFirst ? [overwrite, preserve] : [preserve, overwrite],
+					encode: () => { executed.push('update'); },
+				});
+				const compiled = report ? graph.compile({ report: true }) : graph.compile();
+				compiled.execute();
+				assert.deepEqual(executed, ['init', 'update']);
+			}
+		}
+	}
+});
+
+test('overlapping texture writes preserve only producers that were visible before the node', () => {
+	for (const overwriteFirst of [false, true]) {
+		const graph = new FrameGraph(mockDevice()).beginFrame();
+		const target = graph.createTexture({ size: [4, 4, 2], format: 'rgba8unorm' });
+		const layers = [0, 1].map((baseArrayLayer) => graph.createTextureView(target, { baseArrayLayer, arrayLayerCount: 1 }));
+		for (const [i, layer] of layers.entries()) {
+			graph.command({
+				label: `layer-${i}`, sideEffect: false,
+				uses: [graph.use(layer, TextureAccess.StorageWrite, { contents: 'overwrite' })],
+			});
+		}
+		const overwrite = graph.use(target, TextureAccess.StorageWrite, { contents: 'overwrite' });
+		const preserve = graph.use(layers[1]!, TextureAccess.StorageWrite, { contents: 'preserve' });
+		graph.command({ label: 'update', uses: overwriteFirst ? [overwrite, preserve] : [preserve, overwrite] });
+		const report = graph.compile({ report: true }).compilationReport;
+		assert.deepEqual(report.nodes.map((node) => node.label), ['layer-1', 'update']);
+		assert.deepEqual(report.dependencies.map((edge) => edge.kind), ['value']);
+	}
+});
+
+test('a same-node overwrite cannot satisfy a preserve after a texture discard', () => {
+	for (const overwriteFirst of [false, true]) {
+		const graph = new FrameGraph(mockDevice()).beginFrame();
+		const target = graph.importTexture(texture('history', textureUsage.RENDER_ATTACHMENT | textureUsage.STORAGE_BINDING));
+		graph.render({ colorAttachments: [{ target, loadOp: 'clear', storeOp: 'discard' }] });
+		const overwrite = graph.use(target, TextureAccess.StorageWrite, { contents: 'overwrite' });
+		const preserve = graph.use(target, TextureAccess.StorageWrite, { contents: 'preserve' });
+		graph.command({ uses: overwriteFirst ? [overwrite, preserve] : [preserve, overwrite] });
+		assert.throws(() => graph.compile(), (error) => error instanceof FrameGraphError && error.code === 'FG1002');
+	}
+});
+
+test('a value edge supersedes ordering hazards on other ranges of the same resource in either order', () => {
+	for (const overwriteFirst of [false, true]) {
+		const graph = new FrameGraph(mockDevice()).beginFrame();
+		const target = graph.createBuffer({ size: 32 });
+		graph.clearBuffer({ operations: [{ target }] });
+		const overwrite = graph.use(target, BufferAccess.StorageWrite, { range: { offset: 0, size: 16 }, contents: 'overwrite' });
+		const preserve = graph.use(target, BufferAccess.StorageWrite, { range: { offset: 16, size: 16 }, contents: 'preserve' });
+		graph.command({ uses: overwriteFirst ? [overwrite, preserve] : [preserve, overwrite] });
+		const report = graph.compile({ report: true }).compilationReport;
+		assert.deepEqual(report.dependencies, [
+			{ fromNodeId: report.nodes[0]!.id, toNodeId: report.nodes[1]!.id, resourceId: target.id, kind: 'value' },
+		]);
+	}
+});
+
+test('empty buffer accesses have no value, ordering or root effects at any offset', () => {
+	for (const offset of [0, 8, 64]) {
+		const graph = new FrameGraph(mockDevice()).beginFrame();
+		const input = graph.createBuffer({ size: 64 });
+		const output = graph.importBuffer(buffer('history'));
+		graph.clearBuffer({ label: 'unused-init', operations: [{ target: input }] });
+		graph.command({
+			label: 'read-empty',
+			uses: [graph.use(input, BufferAccess.StorageRead, { range: { offset, size: 0 } })],
+		});
+		graph.clearBuffer({ label: 'retained-write', sideEffect: true, operations: [{ target: input }] });
+		graph.clearBuffer({ label: 'empty-output', operations: [{ target: output, offset, size: 0 }] });
+		graph.markOutput(output);
+		const report = graph.compile({ report: true }).compilationReport;
+		assert.deepEqual(report.nodes.map((node) => node.label), ['read-empty', 'retained-write']);
+		assert.deepEqual(report.dependencies, []);
+		assert.deepEqual(report.roots.at(-1)?.resolution, { producerNodeIds: [], usesInitialContents: true });
+	}
+});
+
 test('compile lets a later texture overwrite replace an unused previous producer', () => {
 	const graph = new FrameGraph(mockDevice()).beginFrame();
 	const color = graph.createTexture({ label: 'color', format: 'rgba8unorm', size: [1, 1] });

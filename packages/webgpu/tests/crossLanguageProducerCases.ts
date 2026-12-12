@@ -15,6 +15,7 @@ export const CROSS_LANGUAGE_PRODUCER_CASES = [
 	'preserve-discard',
 	'buffer-range',
 	'texture-subresource',
+	'texture-3d-mips',
 	'external-submission',
 	'aliasing',
 	'scoped-aliasing',
@@ -30,6 +31,7 @@ const CASE_BUILDERS: Record<CrossLanguageProducerCase, () => FrameGraphCompilati
 	'preserve-discard': preserveDiscard,
 	'buffer-range': bufferRange,
 	'texture-subresource': textureSubresource,
+	'texture-3d-mips': texture3dMips,
 	'external-submission': externalSubmission,
 	'aliasing': aliasing,
 	'scoped-aliasing': scopedAliasing,
@@ -235,6 +237,29 @@ function textureSubresource(): FrameGraphCompilationReport {
 		});
 		graph.markOutput(target);
 		graph.markOutput(graph.createTextureView(texture, { baseMipLevel: 1, mipLevelCount: 1, baseArrayLayer: 1, arrayLayerCount: 1 }));
+	});
+}
+
+function texture3dMips(): FrameGraphCompilationReport {
+	return compile((graph) => {
+		const volume = graph.createTexture({
+			label: 'volume.texture', dimension: '3d', format: 'rgba8unorm',
+			size: [8, 8, 7], mipLevelCount: 4,
+		});
+		const tail = graph.createTextureView(volume, { label: 'volume.tail', baseMipLevel: 1 });
+		graph.command({
+			label: 'volume.write', sideEffect: false,
+			uses: [graph.use(volume, TextureAccess.CopyDst, { contents: 'overwrite' })],
+		});
+		graph.command({
+			label: 'volume.copy-source', sideEffect: true,
+			uses: [graph.use(volume, TextureAccess.CopySrc)],
+		});
+		graph.command({
+			label: 'volume.sample-tail', sideEffect: true,
+			uses: [graph.use(tail, TextureAccess.Sampled)],
+		});
+		graph.markOutput(volume);
 	});
 }
 

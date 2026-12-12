@@ -6,7 +6,8 @@ use crate::{
     NodeKind, PassId, ResourceId, TextureCopyLocation, TextureSubresourceRange, TextureTarget,
     WriteContents,
     execution::{
-        CopyOperation, RenderColorAttachment, RenderDepthAttachment, TextureCopyLocationRecord,
+        CopyOperation, RecordedCopy, RenderColorAttachment, RenderDepthAttachment,
+        TextureCopyLocationRecord,
     },
     model::{AccessRecord, NodeRecord, NormalizedRange},
     types::AttachmentLoadOp,
@@ -130,7 +131,7 @@ pub struct PassBuilder<'a, 'frame> {
     node: Option<NodeRecord>,
     color_attachments: Vec<RenderColorAttachment>,
     depth_attachments: Vec<RenderDepthAttachment>,
-    copy_operations: Vec<CopyOperation>,
+    copy_operations: Vec<RecordedCopy>,
     closed: bool,
 }
 
@@ -512,16 +513,16 @@ impl<'a, 'frame> PassBuilder<'a, 'frame> {
             .inspect_err(|_| {
                 self.rollback_accesses(checkpoint);
             })?;
-        if size == 0 {
-            self.set_access_graph_effect(checkpoint.0, false);
-        }
-        self.copy_operations.push(CopyOperation::BufferToBuffer {
-            source: source.id,
-            source_offset,
-            destination: destination.id,
-            destination_offset,
-            size,
-        });
+        self.record_copy(
+            checkpoint,
+            CopyOperation::BufferToBuffer {
+                source: source.id,
+                source_offset,
+                destination: destination.id,
+                destination_offset,
+                size,
+            },
+        );
         Ok(self)
     }
 
@@ -575,15 +576,15 @@ impl<'a, 'frame> PassBuilder<'a, 'frame> {
             .inspect_err(|_| {
                 self.rollback_accesses(checkpoint);
             })?;
-        if texture_copy_is_empty(copy_size) {
-            self.set_access_graph_effect(checkpoint.0, false);
-        }
-        self.copy_operations.push(CopyOperation::BufferToTexture {
-            source: buffer.resource,
-            source_layout: source.layout,
-            destination: destination.record,
-            copy_size,
-        });
+        self.record_copy(
+            checkpoint,
+            CopyOperation::BufferToTexture {
+                source: buffer.resource,
+                source_layout: source.layout,
+                destination: destination.record,
+                copy_size,
+            },
+        );
         Ok(self)
     }
 
@@ -633,15 +634,15 @@ impl<'a, 'frame> PassBuilder<'a, 'frame> {
             .inspect_err(|_| {
                 self.rollback_accesses(checkpoint);
             })?;
-        if texture_copy_is_empty(copy_size) {
-            self.set_access_graph_effect(checkpoint.0, false);
-        }
-        self.copy_operations.push(CopyOperation::TextureToBuffer {
-            source: source.record,
-            destination: buffer.resource,
-            destination_layout: destination.layout,
-            copy_size,
-        });
+        self.record_copy(
+            checkpoint,
+            CopyOperation::TextureToBuffer {
+                source: source.record,
+                destination: buffer.resource,
+                destination_layout: destination.layout,
+                copy_size,
+            },
+        );
         Ok(self)
     }
 
@@ -684,14 +685,14 @@ impl<'a, 'frame> PassBuilder<'a, 'frame> {
             .inspect_err(|_| {
                 self.rollback_accesses(checkpoint);
             })?;
-        if texture_copy_is_empty(copy_size) {
-            self.set_access_graph_effect(checkpoint.0, false);
-        }
-        self.copy_operations.push(CopyOperation::TextureToTexture {
-            source: source.record,
-            destination: destination.record,
-            copy_size,
-        });
+        self.record_copy(
+            checkpoint,
+            CopyOperation::TextureToTexture {
+                source: source.record,
+                destination: destination.record,
+                copy_size,
+            },
+        );
         Ok(self)
     }
 
@@ -1108,14 +1109,25 @@ impl<'a, 'frame> PassBuilder<'a, 'frame> {
         })
     }
 
-    fn set_access_graph_effect(&mut self, start: usize, graph_effect: bool) {
-        for access in &mut self.node.as_mut().expect("open pass").accesses[start..] {
-            access.graph_effect = graph_effect;
-            if !graph_effect {
+    fn record_copy(&mut self, checkpoint: (usize, u32), operation: CopyOperation) {
+        let [source, destination] =
+            &mut self.node.as_mut().expect("open pass").accesses[checkpoint.0..]
+        else {
+            unreachable!("each copy operation records a source and a destination");
+        };
+        let accesses = [source.id, destination.id];
+        debug_assert_eq!(source.range.is_empty(), destination.range.is_empty());
+        if source.range.is_empty() {
+            for access in [source, destination] {
+                access.graph_effect = false;
                 access.consumes_previous = false;
                 access.produces_value = false;
             }
         }
+        self.copy_operations.push(RecordedCopy {
+            accesses,
+            operation,
+        });
     }
 }
 

@@ -4,10 +4,11 @@ use serde_json::{Map, Value};
 
 use crate::{
     FRAME_GRAPH_SNAPSHOT_FORMAT, FRAME_GRAPH_SNAPSHOT_MAX_EXTENSION_DEPTH,
-    FRAME_GRAPH_SNAPSHOT_VERSION, FrameGraphSnapshotV1, SnapshotAccessKind,
-    SnapshotAllocationReport, SnapshotCpuTimings, SnapshotGpuTimings, SnapshotIssue,
-    SnapshotNodeCompileState, SnapshotNodeKind, SnapshotResourceKind, SnapshotSegmentKind,
-    SnapshotUnavailableFact,
+    FRAME_GRAPH_SNAPSHOT_VERSION, FrameGraphSnapshotV1, SnapshotAccess, SnapshotAccessKind,
+    SnapshotAccessMode, SnapshotAllocationReport, SnapshotCpuTimings, SnapshotGpuTimings,
+    SnapshotIssue, SnapshotNodeCompileState, SnapshotNodeKind, SnapshotResourceKind,
+    SnapshotResourceRange, SnapshotSegmentKind, SnapshotTextureRegion, SnapshotUnavailableFact,
+    json::canonicalize_integral_numbers,
 };
 
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
@@ -998,15 +999,64 @@ fn validate_root_range(value: &Value, path: &str, issues: &mut Vec<SnapshotIssue
     }
 }
 
+type ValueWrites<'a> = HashMap<(&'a str, &'a str), Vec<&'a SnapshotAccess>>;
+
+fn texture_regions_overlap(a: &SnapshotTextureRegion, b: &SnapshotTextureRegion) -> bool {
+    if a.base_mip_level >= b.base_mip_level + b.mip_level_count
+        || b.base_mip_level >= a.base_mip_level + a.mip_level_count
+    {
+        return false;
+    }
+    // Unknown aspect tokens are opaque. Only reject known disjoint pairs.
+    if matches!(
+        (a.aspect.as_str(), b.aspect.as_str()),
+        ("depth-only", "stencil-only") | ("stencil-only", "depth-only")
+    ) {
+        return false;
+    }
+    let interval = |r: &SnapshotTextureRegion| {
+        r.base_array_layer
+            .zip(r.array_layer_count)
+            .or_else(|| r.base_depth_slice.zip(r.depth_slice_count))
+    };
+    a.base_array_layer.is_some() == b.base_array_layer.is_some()
+        && interval(a)
+            .zip(interval(b))
+            .is_some_and(|((x, w), (y, h))| x < y + h && y < x + w)
+}
+
+// Check necessary conditions only. Migration can leave individual regions unknown.
+fn write_may_contribute(write: &SnapshotAccess, range: Option<&SnapshotResourceRange>) -> bool {
+    if write.buffer_range.is_some_and(|r| r.size == Some(0)) {
+        return false;
+    }
+    match range {
+        Some(SnapshotResourceRange::Buffer { offset, size }) => {
+            write.buffer_range.is_none_or(|r| {
+                r.offset < offset + size && r.size.is_none_or(|len| *offset < r.offset + len)
+            })
+        }
+        Some(SnapshotResourceRange::Texture { regions }) => {
+            write.texture_region.as_ref().is_none_or(|r| {
+                regions
+                    .iter()
+                    .any(|selected| texture_regions_overlap(r, selected))
+            })
+        }
+        None => true,
+    }
+}
+
 fn validate_root_references(
     root: &crate::SnapshotRoot,
     index: usize,
     nodes: &HashMap<&str, &crate::SnapshotNode>,
     resources: &HashMap<&str, &crate::SnapshotResource>,
+    value_writes: &ValueWrites<'_>,
     unavailable: &[SnapshotUnavailableFact],
     issues: &mut Vec<SnapshotIssue>,
 ) {
-    use crate::{SnapshotInitialContents, SnapshotResourceDescriptor, SnapshotResourceRange};
+    use crate::{SnapshotInitialContents, SnapshotResourceDescriptor};
     let path = format!("/graph/roots/{index}");
     if let Some(id) = root.node_id() {
         if nodes.contains_key(id)
@@ -1043,6 +1093,7 @@ fn validate_root_references(
         ));
     }
     let resource = resources.get(root.resource_id.as_str()).copied();
+    let issues_before_range = issues.len();
     if let (Some(range), Some(resource)) = (&root.range, resource) {
         let kind = match range {
             SnapshotResourceRange::Buffer { .. } => SnapshotResourceKind::Buffer,
@@ -1108,13 +1159,29 @@ fn validate_root_references(
         }
     }
     if let Some(resolution) = &root.resolution {
+        let check_writes = resource.is_some() && issues.len() == issues_before_range;
         let mut previous = None;
-        for id in &resolution.producer_node_ids {
+        for (producer_index, id) in resolution.producer_node_ids.iter().enumerate() {
             match nodes.get(id.as_str()).map(|n| &n.compile_state) {
                 Some(SnapshotNodeCompileState::Retained { execution_order })
                     if previous.is_none_or(|p| *execution_order > p) =>
                 {
-                    previous = Some(*execution_order)
+                    previous = Some(*execution_order);
+                    if check_writes
+                        && !value_writes
+                            .get(&(root.resource_id.as_str(), id.as_str()))
+                            .is_some_and(|writes| {
+                                writes
+                                    .iter()
+                                    .any(|w| write_may_contribute(w, root.range.as_ref()))
+                            })
+                    {
+                        issues.push(error(
+                            "invalid-root-producer",
+                            format!("{path}/resolution/producerNodeIds/{producer_index}"),
+                            "Producer must have a value-producing write to the selected resource range.",
+                        ));
+                    }
                 }
                 _ => issues.push(error(
                     "invalid-root-producer",
@@ -1756,7 +1823,14 @@ fn validate_references(snapshot: &FrameGraphSnapshotV1, issues: &mut Vec<Snapsho
             _ => {}
         }
     }
+    let mut value_writes = ValueWrites::new();
     for (index, access) in snapshot.graph.accesses.iter().enumerate() {
+        if access.mode == SnapshotAccessMode::Write && access.produces_value {
+            value_writes
+                .entry((access.resource_id.as_str(), access.node_id.as_str()))
+                .or_default()
+                .push(access);
+        }
         if !node_by_id.contains_key(access.node_id.as_str()) {
             missing(
                 &format!("/graph/accesses/{index}/nodeId"),
@@ -1909,6 +1983,7 @@ fn validate_references(snapshot: &FrameGraphSnapshotV1, issues: &mut Vec<Snapsho
             index,
             &node_by_id,
             &resource_by_id,
+            &value_writes,
             unavailable,
             issues,
         );
@@ -2520,26 +2595,6 @@ fn numeric_safe_integer(value: Option<&Value>) -> Option<u64> {
     let value = number.as_f64()?;
     (value.is_finite() && value >= 0.0 && value <= MAX_SAFE_INTEGER as f64 && value.fract() == 0.0)
         .then_some(value as u64)
-}
-
-fn canonicalize_integral_numbers(value: &mut Value) {
-    match value {
-        Value::Array(values) => values.iter_mut().for_each(canonicalize_integral_numbers),
-        Value::Object(values) => values.values_mut().for_each(canonicalize_integral_numbers),
-        Value::Number(number) => {
-            if let Some(value) = number.as_f64()
-                && value.is_finite()
-                && value.fract() == 0.0
-            {
-                if value >= 0.0 && value <= u64::MAX as f64 {
-                    *number = serde_json::Number::from(value as u64);
-                } else if value >= i64::MIN as f64 && value <= i64::MAX as f64 {
-                    *number = serde_json::Number::from(value as i64);
-                }
-            }
-        }
-        _ => {}
-    }
 }
 
 fn valid_entity_id(value: &str) -> bool {

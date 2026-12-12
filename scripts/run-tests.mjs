@@ -1,9 +1,9 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { build } from 'esbuild';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import typegpuPlugin from 'unplugin-typegpu/esbuild';
-import { collectTestFiles } from './test-discovery.mjs';
+import { assertTrackedTestCoverage, collectTestFiles, hasBuiltEntrypoints } from './test-discovery.mjs';
 import { pnpmCommand } from './package-manager.mjs';
 
 const rootDir = resolve(import.meta.dirname, '..');
@@ -38,10 +38,17 @@ const defaultTestRoots = [
 ];
 const requestedTestRoots = process.argv.slice(2).map((path) => resolve(rootDir, path));
 const testRoots = requestedTestRoots.length > 0 ? requestedTestRoots : defaultTestRoots;
+// Only the full CI run immediately following a successful workspace typecheck
+// can reuse its builds. Local and focused runs also work outside a Git checkout.
+const afterTypecheck = requestedTestRoots.length === 0 && process.env.ZENFG_TEST_AFTER_TYPECHECK === '1';
 
 let entryPoints;
 try {
     entryPoints = testRoots.flatMap((dir) => collectTestFiles(dir));
+    if (afterTypecheck) {
+        const tracked = execFileSync('git', ['ls-files', '-z', '--', '*.test.ts'], { cwd: rootDir, encoding: 'utf8' });
+        assertTrackedTestCoverage(rootDir, entryPoints, tracked.split('\0'));
+    }
 } catch (error) {
     console.error(error.message);
     process.exit(1);
@@ -51,15 +58,17 @@ if (entryPoints.length === 0) {
     process.exit(1);
 }
 
-const invocation = pnpmCommand(['run', 'build:packages']);
-const packageBuild = spawnSync(invocation.command, invocation.args, { cwd: rootDir, env: invocation.env, stdio: 'inherit' });
+if (!afterTypecheck || !hasBuiltEntrypoints(resolve(rootDir, 'packages'))) {
+    const invocation = pnpmCommand(['run', 'build:packages']);
+    const packageBuild = spawnSync(invocation.command, invocation.args, { cwd: rootDir, env: invocation.env, stdio: 'inherit' });
 
-if (packageBuild.error) {
-    console.error(packageBuild.error);
-    process.exit(1);
-}
-if (packageBuild.status !== 0) {
-    process.exit(packageBuild.status ?? 1);
+    if (packageBuild.error) {
+        console.error(packageBuild.error);
+        process.exit(1);
+    }
+    if (packageBuild.status !== 0) {
+        process.exit(packageBuild.status ?? 1);
+    }
 }
 
 function collectCompiledTestFiles(dir) {

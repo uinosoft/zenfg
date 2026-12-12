@@ -1,3 +1,4 @@
+import { TextureAccess } from './types.ts';
 import type {
 	NormalizedTextureViewDesc,
 	TextureDesc,
@@ -5,7 +6,7 @@ import type {
 	TextureViewDesc,
 } from './types.ts';
 import type { InternalTextureRegion } from './internalTypes.ts';
-import { textureSizeTuple } from './resourceDescriptors.ts';
+import { textureMipExtent, textureSizeTuple } from './resourceDescriptors.ts';
 
 export type TextureViewDefaultRole = 'generic' | 'storage' | 'color-attachment' | 'resolve-target' | 'depth-attachment';
 
@@ -57,7 +58,7 @@ export function normalizeTextureView(
 		...(swizzle !== 'rgba' ? { swizzle } : {}),
 	};
 	const mipDepth = textureDimension === '3d'
-		? Math.max(1, depthOrArrayLayers >> Math.max(0, baseMipLevel))
+		? textureMipExtent(depthOrArrayLayers, baseMipLevel)
 		: 1;
 	return {
 		desc: normalizedDesc,
@@ -108,5 +109,20 @@ function defaultArrayLayerCount(
 			return 6;
 		default:
 			return 1;
+	}
+}
+
+export function defaultViewRole(access: TextureAccess): TextureViewDefaultRole {
+	switch (access) {
+		case TextureAccess.StorageRead:
+		case TextureAccess.StorageWrite:
+			return 'storage';
+		case TextureAccess.ColorAttachmentWrite:
+			return 'color-attachment';
+		case TextureAccess.DepthRead:
+		case TextureAccess.DepthWrite:
+			return 'depth-attachment';
+		default:
+			return 'generic';
 	}
 }

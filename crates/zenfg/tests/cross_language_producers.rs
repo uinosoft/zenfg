@@ -23,6 +23,7 @@ const CASES: &[ProducerCase] = &[
     ("preserve-discard", preserve_discard),
     ("buffer-range", buffer_range),
     ("texture-subresource", texture_subresource),
+    ("texture-3d-mips", texture_3d_mips),
     ("external-submission", external_submission),
     ("aliasing", aliasing),
     ("scoped-aliasing", scoped_aliasing),
@@ -388,6 +389,42 @@ fn texture_subresource() -> CompilationReport {
         read.finish().unwrap();
         frame.mark_texture_root(target, RootReason::Output).unwrap();
         frame.mark_texture_root(target, RootReason::Output).unwrap();
+    })
+}
+
+fn texture_3d_mips() -> CompilationReport {
+    compile(|frame| {
+        let mut descriptor =
+            TextureDesc::new_2d("volume.texture", 8, 8, wgpu::TextureFormat::Rgba8Unorm);
+        descriptor.dimension = wgpu::TextureDimension::D3;
+        descriptor.size.depth_or_array_layers = 7;
+        descriptor.mip_level_count = 4;
+        let volume = frame.create_texture(descriptor).unwrap();
+        let tail = frame
+            .create_texture_view(
+                volume,
+                TextureViewDesc {
+                    label: "volume.tail".into(),
+                    base_mip_level: 1,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let mut write = frame.command_pass("volume.write");
+        write.set_side_effect(false);
+        let _ = write
+            .texture_copy_dst(volume, WriteContents::Overwrite)
+            .unwrap();
+        write.finish().unwrap();
+        let mut source = frame.command_pass("volume.copy-source");
+        source.set_side_effect(true);
+        let _ = source.texture_copy_src(volume).unwrap();
+        source.finish().unwrap();
+        let mut sample = frame.command_pass("volume.sample-tail");
+        sample.set_side_effect(true);
+        let _ = sample.sampled_texture(tail).unwrap();
+        sample.finish().unwrap();
+        frame.mark_texture_root(volume, RootReason::Output).unwrap();
     })
 }
 

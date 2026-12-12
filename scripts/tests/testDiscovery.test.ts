@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { collectTestFiles } from '../test-discovery.mjs';
+import { assertTrackedTestCoverage, collectTestFiles, hasBuiltEntrypoints } from '../test-discovery.mjs';
 
 function fixture(t: TestContext) {
     const dir = fs.mkdtempSync(join(tmpdir(), 'zenfg-test-discovery-'));
@@ -26,6 +26,43 @@ test('allows existing empty and browser-only directories', (t) => {
     fs.mkdirSync(join(dir, 'browser'));
     fs.writeFileSync(join(dir, 'browser', 'page.test.ts'), '');
     assert.deepEqual(collectTestFiles(dir), []);
+});
+
+test('the default runner must cover tracked Node tests outside configured roots', (t) => {
+    const dir = fixture(t);
+    const tests = join(dir, 'tests');
+    fs.mkdirSync(tests);
+    fs.writeFileSync(join(tests, 'existing.test.ts'), '');
+    const discovered = collectTestFiles(tests);
+    const tracked = [
+        'tests/existing.test.ts', 'tests/helper.ts',
+        'apps/example/browser/page.test.ts', 'packages/webgpu/tests/gpu/nested/device.test.ts',
+    ];
+    assert.doesNotThrow(() => assertTrackedTestCoverage(dir, discovered, tracked));
+    const missing = ['apps/new example/tests/new.test.ts', 'browser-tests/ui.test.ts', 'webgpu/graph.test.ts'];
+    assert.throws(() => assertTrackedTestCoverage(dir, discovered, [...tracked, ...missing]), (error) => {
+        assert.ok(error instanceof Error);
+        for (const path of missing) assert.ok(error.message.includes(path));
+        for (const path of tracked) assert.ok(!error.message.includes(path));
+        return true;
+    });
+});
+
+test('CI build reuse requires every exported dist entrypoint', (t) => {
+    const dir = fixture(t);
+    const pkg = join(dir, 'sample');
+    fs.mkdirSync(join(pkg, 'dist'), { recursive: true });
+    fs.writeFileSync(join(pkg, 'package.json'), JSON.stringify({
+        exports: {
+            '.': { import: './dist/index.js', types: './dist/index.d.ts' },
+            './theme': './dist/themes.css', './fixtures/*': './fixtures/*',
+        },
+    }));
+    for (const file of ['index.js', 'index.d.ts', 'themes.css']) {
+        assert.equal(hasBuiltEntrypoints(dir), false);
+        fs.writeFileSync(join(pkg, 'dist', file), 'built');
+    }
+    assert.equal(hasBuiltEntrypoints(dir), true);
 });
 
 test('fails a missing root even when another root contains tests', (t) => {

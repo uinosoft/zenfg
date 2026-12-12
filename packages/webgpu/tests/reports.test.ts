@@ -380,9 +380,11 @@ test('compact plan excludes culled nodes and execution-unneeded imports', () => 
 	recorder.command({ label: 'retained', sideEffect: true, uses: [retainedWrite] });
 	recorder.command({ label: 'culled', sideEffect: false, uses: [culledRead], encode() { throw new Error('culled callback ran'); } });
 	const compiled = recorder.compile({ report: true });
-	const plan = (recorder as unknown as {
-		compiledPlan: { nodes: readonly { label?: string }[]; resources: readonly { resource: { handle: { label?: string } } }[] };
-	}).compiledPlan;
+	assert.ok(!('recorder' in compiled));
+	assert.ok(!('compiledPlan' in recorder));
+	const plan = (compiled as unknown as {
+		plan: { nodes: readonly { label?: string }[]; resources: readonly { resource: { handle: { label?: string } } }[] };
+	}).plan;
 
 	assert.deepEqual(plan.nodes.map((node) => node.label), ['retained']);
 	assert.deepEqual(plan.resources.map((entry) => entry.resource.handle.label), ['retained']);
@@ -391,6 +393,46 @@ test('compact plan excludes culled nodes and execution-unneeded imports', () => 
 	assert.deepEqual(compiled.compilationReport.nodes.map((node) => node.recordingOrder), [0]);
 	assert.deepEqual(compiled.compilationReport.culledNodes.map((node) => node.recordingOrder), [1]);
 	assert.doesNotThrow(() => compiled.execute());
+});
+
+test('consuming a recorder releases all its tables while retained views remain executable', () => {
+	const recorder = new FrameGraph(mockDevice()).beginFrame();
+	const color = recorder.createTexture({ size: [2, 2], format: 'rgba8unorm' });
+	const view = recorder.createTextureView(color);
+	const unused = recorder.createTextureView(recorder.importTexture(texture('unused')));
+	recorder.render({ colorAttachments: [{ target: view, loadOp: 'clear', storeOp: 'store' }] });
+	recorder.command({ sideEffect: false, uses: [recorder.use(unused, TextureAccess.Sampled)] });
+	recorder.markOutput(view);
+	const compiled = recorder.compile();
+	const state = recorder as unknown as { resources: Map<number, unknown>; textureViews: Map<number, unknown>; nodes: unknown[] };
+	assert.equal(state.nodes.length, 0);
+	assert.equal(state.resources.size, 0);
+	assert.equal(state.textureViews.size, 0);
+	const { plan } = compiled as unknown as { plan: { textureViews: ReadonlyMap<number, unknown> } };
+	assert.deepEqual([...plan.textureViews.keys()], [view.id]);
+	compiled.execute();
+	compiled.execute();
+});
+
+test('deep GPU debug groups compile without recursive paths and balance each segment', () => {
+	let pushes = 0, pops = 0;
+	const encoder = mockCommandEncoder({
+		pushDebugGroup() { pushes++; },
+		popDebugGroup() { pops++; },
+		finish() { assert.equal(pushes, pops); return {}; },
+	});
+	const recorder = new FrameGraph(mockDevice(encoder)).beginFrame();
+	for (let i = 0; i < 10000; i++) recorder.pushDebugGroup('nested');
+	recorder.command({});
+	recorder.externalSubmission({ submit() {} });
+	recorder.command({});
+	for (let i = 0; i < 10000; i++) recorder.popDebugGroup();
+	const compiled = recorder.compile();
+	compiled.execute();
+	assert.equal(pushes, 0);
+	compiled.execute({ gpuDebugGroups: true });
+	assert.equal(pushes, 20000);
+	assert.equal(pops, pushes);
 });
 
 test('the same compiled frame accepts a different frame index on every execution', () => {

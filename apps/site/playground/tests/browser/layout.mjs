@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { publicExamples } from '../../src/catalog/catalog.ts';
 const root = resolve(import.meta.dirname, '../../../../../');
 const output = resolve(root, '.test-dist/examples-layout');
 await mkdir(output, { recursive: true });
@@ -25,7 +26,8 @@ try {
     await page.locator('.zenfg-inspector-graph-canvas canvas').first().waitFor();
     await page.locator('.zenfg-inspector-graph-status').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('[data-panel-button=inspector]').getAttribute('aria-selected'), 'true');
-    assert.equal(await page.locator('[data-example-directory] a').count(), 17);
+    const directoryIds = await page.locator('[data-example-directory] a').evaluateAll(links => links.map(link => link.dataset.exampleId));
+    assert.deepEqual(directoryIds.sort(), publicExamples.map(example => example.id).sort());
     assert.equal(await page.locator('[data-effect-status-text]').textContent(), 'Live');
     assert.equal(await page.locator('[data-example-feedback]').isVisible(), false);
     assert.deepEqual(await page.locator('[data-example-tags] li').allTextContents(), ['WebGPU', 'GPU Culling', 'Indirect Draw']);

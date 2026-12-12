@@ -91,24 +91,27 @@ fn validate_typed_timing_numbers(snapshot: &FrameGraphSnapshotV1) -> Vec<Snapsho
     issues
 }
 
-fn canonicalize_integral_numbers(value: &mut serde_json::Value) {
+// Accept integral floats (e.g. 1.0) for protocol integer fields. Extensions
+// are opaque JSON, and exact integer payloads must never pass through f64.
+pub(crate) fn canonicalize_integral_numbers(value: &mut serde_json::Value) {
     match value {
         serde_json::Value::Array(values) => {
             values.iter_mut().for_each(canonicalize_integral_numbers);
         }
         serde_json::Value::Object(values) => {
-            values.values_mut().for_each(canonicalize_integral_numbers);
+            for (name, child) in values {
+                if name != "extensions" {
+                    canonicalize_integral_numbers(child);
+                }
+            }
         }
         serde_json::Value::Number(number) => {
-            if let Some(value) = number.as_f64()
-                && value.is_finite()
+            if number.is_f64()
+                && let Some(value) = number.as_f64()
+                && (0.0..=9_007_199_254_740_991.0).contains(&value)
                 && value.fract() == 0.0
             {
-                if value >= 0.0 && value <= u64::MAX as f64 {
-                    *number = serde_json::Number::from(value as u64);
-                } else if value >= i64::MIN as f64 && value <= i64::MAX as f64 {
-                    *number = serde_json::Number::from(value as i64);
-                }
+                *number = serde_json::Number::from(value as u64);
             }
         }
         _ => {}

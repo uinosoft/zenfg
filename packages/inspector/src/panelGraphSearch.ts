@@ -27,7 +27,8 @@ export class GraphSearch {
 	private readonly input = document.createElement('input');
 	private readonly count = document.createElement('p');
 	private readonly results = document.createElement('div');
-	private entries: SearchEntry[] = [];
+	private snapshot: FrameGraphDebugViewModel | undefined;
+	private entries: SearchEntry[] | undefined;
 	private matches: SearchEntry[] = [];
 	private activeIndex = -1;
 	private readonly onOutside = (event: Event): void => {
@@ -108,8 +109,15 @@ export class GraphSearch {
 	}
 
 	setSnapshot(snapshot: FrameGraphDebugViewModel): void {
+		this.snapshot = snapshot;
+		this.entries = undefined;
+		this.render();
+	}
+
+	// Do not expand every group path when a capture opens with an empty search.
+	private searchEntries(snapshot: FrameGraphDebugViewModel): SearchEntry[] {
 		const groupPath = (id?: string): string | undefined => id ? snapshot.groupById.get(id)?.path.join(' / ') : undefined;
-		this.entries = [
+		return [
 			...snapshot.nodes.map((node): SearchEntry => {
 				const path = groupPath(node.debugGroupId);
 				return { label: labelNode(node), id: node.id, kind: 'Pass', detail: PASS_TYPES[node.kind], groupPath: path,
@@ -121,15 +129,17 @@ export class GraphSearch {
 					detail: resource.kind === 'texture' ? 'Texture' : 'Buffer', groupPath: path,
 					text: `${resource.id} ${labelResource(resource)} ${resource.kind} ${path ?? ''}`, selection: { kind: 'resource', id: resource.id } };
 			}),
-			...snapshot.debugGroups.map((group): SearchEntry => ({ label: group.label, id: group.id, kind: 'Group', detail: '',
-				groupPath: group.path.join(' / '), text: `${group.id} ${group.path.join(' / ')}`, selection: { kind: 'group', pathKey: group.pathKey } })),
+			...snapshot.debugGroups.map((group): SearchEntry => {
+				const path = group.path.join(' / ');
+				return { label: group.label, id: group.id, kind: 'Group', detail: '',
+					groupPath: path, text: `${group.id} ${path}`, selection: { kind: 'group', get pathKey() { return group.pathKey; } } };
+			}),
 			...snapshot.roots.filter((root) => root.reason !== 'side-effect').map((root): SearchEntry => ({
 				label: root.resource ? labelResource(root.resource) : root.key, id: root.resource?.id ?? root.key,
 				kind: 'Output', detail: root.reason,
 				text: `${root.reason} ${root.key} ${root.resource?.id ?? ''} ${root.resource?.label ?? ''}`, selection: { kind: 'root', key: root.key },
 			})),
 		];
-		this.render();
 	}
 
 	private render(resetActive = false): void {
@@ -140,6 +150,7 @@ export class GraphSearch {
 		this.count.hidden = !query;
 		this.matches = [];
 		if (!query) { this.setActive(-1); return; }
+		this.entries ??= this.snapshot ? this.searchEntries(this.snapshot) : [];
 		const matches = this.entries.map((entry, order) => ({ entry, order, score: matchScore(entry, query) }))
 			.filter(({ score }) => Number.isFinite(score)).sort((a, b) => a.score - b.score || a.order - b.order);
 		this.count.textContent = matches.length > 50 ? `Showing 50 of ${matches.length} results. Refine your search.` : `${matches.length} results`;

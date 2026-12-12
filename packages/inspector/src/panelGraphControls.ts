@@ -137,7 +137,7 @@ export class GraphControls {
 		this.groupsButton.disabled = !hasGroups;
 		this.groupsButton.classList.toggle('active', hasGroups && state.groupsEnabled);
 		this.groupsButton.setAttribute('aria-pressed', String(hasGroups && state.groupsEnabled));
-		const hasExpanded = state.snapshot?.debugGroups.some((group) => state.expandedGroupPaths.has(group.pathKey)) ?? false;
+		const hasExpanded = [...state.expandedGroupPaths].some((key) => state.snapshot?.groupByPathKey.has(key));
 		this.collapseGroupsButton.disabled = !hasGroups || !state.groupsEnabled || !hasExpanded;
 		const focusable = state.representationAvailable && (state.selected?.kind === 'node' || state.selected?.kind === 'group');
 		this.focusButton.disabled = !focusable;
