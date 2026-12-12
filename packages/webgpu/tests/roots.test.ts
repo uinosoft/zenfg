@@ -99,6 +99,37 @@ test('3d root normalization uses per-mip depth counts and retains all selected m
 	assert.deepEqual(root.resolution?.producerNodeIds, [1, 2]);
 });
 
+test('whole-volume copy tokens and output roots agree on the depth of each mip', () => {
+	for (const copyIn of [false, true]) {
+		const frame = new FrameGraph(mockDevice()).beginFrame();
+		const volume = frame.createTexture({ size: [8, 8, 7], dimension: '3d', mipLevelCount: 4, format: 'rgba8unorm' });
+		if (copyIn) {
+			const destination = frame.use(volume, TextureAccess.CopyDst, { contents: 'overwrite' });
+			frame.command({ sideEffect: false, uses: [destination] });
+		} else {
+			for (let baseMipLevel = 0; baseMipLevel < 4; baseMipLevel++) {
+				const view = frame.createTextureView(volume, { baseMipLevel, mipLevelCount: 1 });
+				frame.command({ sideEffect: false, uses: [frame.use(view, TextureAccess.StorageWrite, { contents: 'overwrite' })] });
+			}
+		}
+		const source = frame.use(volume, TextureAccess.CopySrc);
+		frame.command({ uses: [source], encode(ctx) { assert.equal(typeof ctx.unwrap(source).createView, 'function'); } });
+		frame.markOutput(volume);
+		const compiled = frame.compile({ report: true });
+		const report = compiled.compilationReport;
+		const output = report.roots.find(root => root.reason === 'output')!;
+		const expected = [7, 3, 1, 1].map((depthSliceCount, baseMipLevel) => ({
+			baseMipLevel, mipLevelCount: 1, baseDepthSlice: 0, depthSliceCount, aspect: 'all',
+		}));
+		assert.deepEqual(output.range, { kind: 'texture', regions: expected });
+		assert.deepEqual(output.resolution?.producerNodeIds, copyIn ? [1] : [1, 2, 3, 4]);
+		for (const mode of ['read', 'write']) {
+			assert.deepEqual(report.accesses.filter(a => a.mode === mode).map(a => a.textureRegion), expected);
+		}
+		compiled.execute();
+	}
+});
+
 test('texture root views reject invalid ranges and absent aspects even when never accessed', () => {
 	const frame = new FrameGraph(mockDevice()).beginFrame();
 	const target = frame.importTexture(texture('color'), {});

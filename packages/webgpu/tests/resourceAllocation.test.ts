@@ -461,15 +461,15 @@ test('execute reuses the cached compiled plan and allocation map', () => {
 	graph.markOutput(color);
 
 	const compiled = graph.compile({ report: true });
-	const cachedPlan = internalCompiledPlan(graph);
+	const cachedPlan = internalCompiledPlan(compiled);
 	assert.ok(cachedPlan);
 	assert.equal(cachedPlan.physicalAllocations.size, 1);
 
 	compiled.execute();
 	compiled.execute();
 
-	assert.equal(internalCompiledPlan(graph), cachedPlan);
-	assert.equal(internalCompiledPlan(graph)?.physicalAllocations, cachedPlan.physicalAllocations);
+	assert.equal(internalCompiledPlan(compiled), cachedPlan);
+	assert.equal(internalCompiledPlan(compiled)?.physicalAllocations, cachedPlan.physicalAllocations);
 });
 
 test('independent recordings preserve released transient resources in the runtime pool', () => {
@@ -516,15 +516,16 @@ test('independent recordings preserve released transient resources in the runtim
 			});
 		}
 		graph.markOutput(color);
-		executeCompiled(graph);
-		return graph;
+		const compiled = graph.compile();
+		compiled.execute();
+		return compiled;
 	}
 
-	const firstGraph = executeFrame('first', true);
-	const firstPlan = internalCompiledPlan(firstGraph);
+	const firstFrame = executeFrame('first', true);
+	const firstPlan = internalCompiledPlan(firstFrame);
 	assert.ok(firstPlan);
-	const secondGraph = executeFrame('second');
-	const secondPlan = internalCompiledPlan(secondGraph);
+	const secondFrame = executeFrame('second');
+	const secondPlan = internalCompiledPlan(secondFrame);
 	assert.ok(secondPlan);
 
 	assert.notEqual(secondPlan, firstPlan);

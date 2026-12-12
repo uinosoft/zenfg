@@ -1,7 +1,5 @@
 import {
 	type BufferDesc,
-	type BufferHandle,
-	type BufferRange,
 	type CompiledTextureRegion,
 	type FrameGraphCompilationReport,
 	type FrameGraphCompilationAccess,
@@ -11,12 +9,13 @@ import {
 	type GraphRootReason,
 	type ResourceHandle,
 	type TextureDesc,
-	TextureAccess,
 } from './types.ts';
 import { FRAME_GRAPH_ERROR_CODES, FrameGraphError } from './error.ts';
-import { bufferAllocationSize, estimateTextureByteSize, textureSizeTuple } from './resourceDescriptors.ts';
+import { bufferAllocationSize, estimateTextureByteSize, textureMipExtent, textureSizeTuple } from './resourceDescriptors.ts';
 import { getTextureFormatInfo } from './formatCaps.ts';
 import type {
+	CompiledTextureView,
+	ResourceResolver,
 	InternalAccess,
 	InternalNode,
 	InternalResource,
@@ -25,17 +24,22 @@ import type {
 	PhysicalAllocation,
 } from './internalTypes.ts';
 
+import { GraphValidation } from './graphValidation.ts';
+import { numericRangesOverlap, resolveBufferRange, resolveTextureAccessRange, type ResolvedBufferRange } from './resourceRanges.ts';
+
+type ReportDependency = FrameGraphCompilationReport['dependencies'][number];
+
 type DependencyAnalysis = {
 	readonly roots: readonly FrameGraphCompilationRoot[];
 	// Value edges retain the producer selected by ordered logical value history.
 	readonly valueReverseEdges: ReadonlyMap<number, ReadonlySet<number>>;
-	readonly reportDependencies?: readonly FrameGraphCompilationReport['dependencies'][number][];
+	readonly reportDependencies?: ReadonlyMap<string, ReportDependency>;
 };
 
 type MutableDependencyAnalysis = {
 	readonly roots: FrameGraphCompilationRoot[];
 	readonly valueReverseEdges: Map<number, Set<number>>;
-	readonly reportDependencies?: FrameGraphCompilationReport['dependencies'][number][];
+	readonly reportDependencies?: Map<string, ReportDependency>;
 };
 
 const TEXTURE_ASPECT_COLOR = 1 << 0;
@@ -62,11 +66,6 @@ type TextureAccessState = {
 	// Readers since the last overlapping write. They create WAR ordering edges for
 	// a later write but never become producers or keep an old value alive directly.
 	readonly pendingReaders: TextureAccessStateEntry[];
-};
-
-export type ResolvedBufferRange = {
-	readonly offset: number;
-	readonly size: number;
 };
 
 type BufferAccessStateEntry = {
@@ -103,7 +102,7 @@ export type InternalResourceLifetime = {
 export type InternalExecutionSegment = {
 	readonly index: number;
 	readonly kind: FrameGraphExecutionSegmentKind;
-	readonly nodeIds: readonly number[];
+	readonly nodes: readonly InternalNode[];
 };
 
 type CompileResources = {
@@ -121,7 +120,16 @@ type AllocationBuilder = {
 	readonly resourceIds: number[];
 };
 
+export type CompiledDebugGroup = {
+	readonly depth: number;
+	readonly label: string;
+	readonly parent?: CompiledDebugGroup;
+};
+
 export type InternalCompiledPlan = {
+	readonly textureViews: ReadonlyMap<number, CompiledTextureView>;
+	readonly debugGroupByNodeId?: ReadonlyMap<number, CompiledDebugGroup>;
+	readonly frameGraphSegmentCount: number;
 	readonly nodes: readonly InternalNode[];
 	readonly resources: readonly {
 		readonly resource: InternalResource;
@@ -138,8 +146,6 @@ export type CompileFrameGraphResult = {
 	readonly report?: FrameGraphCompilationReport;
 };
 
-export type ResourceResolver = (handle: ResourceHandle) => InternalResource;
-
 export type GraphCompilerInput = {
 	readonly nodes: readonly InternalNode[];
 	readonly resources: ReadonlyMap<number, InternalResource>;
@@ -148,16 +154,18 @@ export type GraphCompilerInput = {
 	readonly debugGroups: FrameGraphCompilationReport['debugGroups'];
 	readonly nodeDebugGroupIds: ReadonlyMap<number, number>;
 	readonly resourceDebugGroupIds: ReadonlyMap<number, number>;
-	readonly resourceFor: ResourceResolver;
-	readonly validateAccess: (access: InternalAccess, node: InternalNode) => void;
-	readonly accumulateRetainedUsage: (access: InternalAccess) => void;
-	readonly validateDeclaredUsage: () => void;
-	readonly effectiveResourceUsage: (resource: InternalResource) => GPUTextureUsageFlags | GPUBufferUsageFlags;
-	readonly resourcePoolKey: (resource: InternalResource) => string;
 	readonly report: boolean;
 };
 
-export function compileFrameGraph(input: GraphCompilerInput): CompileFrameGraphResult {
+type Compilation = GraphCompilerInput & {
+	readonly validation: GraphValidation;
+	readonly resourceFor: ResourceResolver;
+};
+
+export function compileFrameGraph(recording: GraphCompilerInput): CompileFrameGraphResult {
+	const validation = new GraphValidation(recording);
+	const input = { ...recording, validation, resourceFor: validation.resourceFor };
+	for (const node of input.nodes) validation.validateNodeDescriptor(node);
 	const dependencies = analyzeGraphAccesses(input);
 	const retention = collectRetainedNodes(input, dependencies);
 	for (const node of input.nodes) {
@@ -165,42 +173,48 @@ export function compileFrameGraph(input: GraphCompilerInput): CompileFrameGraphR
 			continue;
 		}
 		for (const access of node.accesses) {
-			input.accumulateRetainedUsage(access);
+			input.validation.accumulateRetainedUsage(access);
 		}
 	}
-	input.validateDeclaredUsage();
+	input.validation.validateDeclaredUsage();
 	return buildCompiledPlan(input, dependencies, retention);
 }
 
-function analyzeGraphAccesses(input: GraphCompilerInput): DependencyAnalysis {
+function analyzeGraphAccesses(input: Compilation): DependencyAnalysis {
 	const dependencies: MutableDependencyAnalysis = {
 		roots: [],
 		valueReverseEdges: new Map(),
-		...(input.report ? { reportDependencies: [] } : {}),
+		...(input.report ? { reportDependencies: new Map<string, ReportDependency>() } : {}),
 	};
 	const bufferStates = new Map<number, BufferAccessState>();
 	const textureStates = new Map<number, TextureAccessState>();
 
 	for (const node of input.nodes) {
 		for (const access of node.accesses) {
-			input.validateAccess(access, node);
+			input.validation.validateAccess(access, node);
 		}
 	}
 
 	for (const node of input.nodes) {
+		// Every read and preserve observes the same pre-node history. Resolve all
+		// consumers before publishing any overwrite, continuation or discard.
 		for (const access of node.accesses) {
-			if (access.graphEffect === false) continue;
+			if (access.graphEffect === false || !access.consumesPreviousValue) continue;
 			if (access.resource.kind === 'buffer') {
-				recordBufferDependency(input.resourceFor, access, node.id, bufferStates, dependencies);
-				continue;
+				consumeBufferValue(input.resourceFor, access, node.id, bufferStates, dependencies);
 			}
-			recordTextureDependency(
-				input.resourceFor,
-				access,
-				node.id,
-				textureStates,
-				dependencies,
-			);
+			else {
+				consumeTextureValue(input.resourceFor, access, node.id, textureStates, dependencies);
+			}
+		}
+		for (const access of node.accesses) {
+			if (access.graphEffect === false || access.mode !== 'write') continue;
+			if (access.resource.kind === 'buffer') {
+				recordBufferWrite(input.resourceFor, access, node.id, bufferStates, dependencies);
+			}
+			else {
+				recordTextureWrite(input.resourceFor, access, node.id, textureStates, dependencies);
+			}
 		}
 	}
 
@@ -234,7 +248,9 @@ function analyzeGraphAccesses(input: GraphCompilerInput): DependencyAnalysis {
 		}
 		if (usesInitialContents && resource.initialContents !== 'defined') undefinedContents();
 		dependencies.roots.push({ ...root, resolution: {
-			producerNodeIds: input.nodes.filter((node) => producers.has(node.id)).map((node) => node.id),
+			producerNodeIds: input.report
+				? input.nodes.filter((node) => producers.has(node.id)).map((node) => node.id)
+				: [...producers],
 			usesInitialContents,
 		} });
 	}
@@ -242,7 +258,7 @@ function analyzeGraphAccesses(input: GraphCompilerInput): DependencyAnalysis {
 	return dependencies;
 }
 
-function recordTextureDependency(
+function consumeTextureValue(
 	resourceFor: ResourceResolver,
 	access: InternalAccess,
 	nodeId: number,
@@ -250,165 +266,115 @@ function recordTextureDependency(
 	dependencies: MutableDependencyAnalysis,
 ): void {
 	const resource = resourceFor(access.resource);
-	const existing = textureStates.get(access.resource.id);
-	const state: TextureAccessState = existing ?? {
-		lastWrites: [],
-		pendingReaders: [],
-	};
+	const state = textureStates.get(access.resource.id);
 	const range = resolveTextureStateRange(resourceFor, access);
-
-	if (access.mode === 'read') {
-		const overlappingWrites = state.lastWrites.filter((write) => resolvedTextureRangesOverlap(write.range, range));
-		if (overlappingWrites.some((write) => !write.producesValue)) {
-			throw new FrameGraphError(
-				FRAME_GRAPH_ERROR_CODES.ReadAfterDiscard,
-				`Resource "${access.resource.label ?? access.resource.id}" is read after its value was discarded for the declared range.`,
-				{ phase: 'compile', nodeId, resourceId: access.resource.id, context: { range } },
-			);
-		}
-		const overlappingWriters = overlappingWrites.filter((write) => write.producesValue);
-		const uncoveredRanges = subtractResolvedTextureRanges(
-			[range],
-			overlappingWriters.map((writer) => writer.range),
+	const writes = state?.lastWrites.filter((write) => resolvedTextureRangesOverlap(write.range, range)) ?? [];
+	const read = access.mode === 'read';
+	if (writes.some((write) => !write.producesValue)) {
+		const reason = read ? 'is read' : 'preserves contents';
+		throw new FrameGraphError(
+			read ? FRAME_GRAPH_ERROR_CODES.ReadAfterDiscard : FRAME_GRAPH_ERROR_CODES.PreserveBeforeWrite,
+			`Resource "${access.resource.label ?? access.resource.id}" ${reason} after its value was discarded for the declared range.`,
+			{ phase: 'compile', nodeId, resourceId: access.resource.id, context: { range } },
 		);
-		if (resource.initialContents === 'undefined' && uncoveredRanges.length > 0) {
-			throw new FrameGraphError(
-				FRAME_GRAPH_ERROR_CODES.ReadBeforeWrite,
-				`Resource "${access.resource.label ?? access.resource.id}" with undefined initial contents is read before it is produced for the full declared range.`,
-				{ phase: 'compile', nodeId, resourceId: access.resource.id, context: { range } },
-			);
-		}
-
-		for (const writer of overlappingWriters) {
-			if (writer.nodeId !== nodeId) {
-				addDependencyEdge(dependencies, writer.nodeId, nodeId, access.resource, true);
-			}
-		}
-		state.pendingReaders.push({ nodeId, range });
-		textureStates.set(access.resource.id, state);
-		return;
 	}
-
-	const overlappingWrites = state.lastWrites.filter((write) => (
-		write.nodeId !== nodeId
-		&& resolvedTextureRangesOverlap(write.range, range)
-	));
-	const overlappingWriters = overlappingWrites.filter((write) => write.producesValue);
-	const overlappingInvalidations = overlappingWrites.filter((write) => !write.producesValue);
-	if (access.consumesPreviousValue) {
-		if (overlappingInvalidations.length > 0) {
-			throw new FrameGraphError(
-				FRAME_GRAPH_ERROR_CODES.PreserveBeforeWrite,
-				`Resource "${access.resource.label ?? access.resource.id}" preserves contents after its value was discarded for the declared range.`,
-				{ phase: 'compile', nodeId, resourceId: access.resource.id, context: { range } },
-			);
-		}
-		const uncoveredRanges = subtractResolvedTextureRanges(
-			[range],
-			overlappingWriters.map((writer) => writer.range),
+	if (resource.initialContents === 'undefined'
+		&& subtractResolvedTextureRanges([range], writes.map((writer) => writer.range)).length > 0) {
+		const reason = read ? 'is read' : 'preserves contents';
+		throw new FrameGraphError(
+			read ? FRAME_GRAPH_ERROR_CODES.ReadBeforeWrite : FRAME_GRAPH_ERROR_CODES.PreserveBeforeWrite,
+			`Resource "${access.resource.label ?? access.resource.id}" with undefined initial contents ${reason} before it is produced for the full declared range.`,
+			{ phase: 'compile', nodeId, resourceId: access.resource.id, context: { range } },
 		);
-		if (resource.initialContents === 'undefined' && uncoveredRanges.length > 0) {
-			throw new FrameGraphError(
-				FRAME_GRAPH_ERROR_CODES.PreserveBeforeWrite,
-				`Resource "${access.resource.label ?? access.resource.id}" with undefined initial contents preserves contents before it is produced for the full declared range.`,
-				{ phase: 'compile', nodeId, resourceId: access.resource.id, context: { range } },
-			);
-		}
-		for (const writer of overlappingWriters) {
-			addDependencyEdge(dependencies, writer.nodeId, nodeId, access.resource, true);
-		}
 	}
-	else {
-		for (const write of overlappingWrites) {
-			addDependencyEdge(dependencies, write.nodeId, nodeId, access.resource, false);
-		}
+	for (const writer of writes) {
+		addDependencyEdge(dependencies, writer.nodeId, nodeId, access.resource, 'value');
 	}
-	for (const reader of state.pendingReaders) {
-		if (reader.nodeId !== nodeId && resolvedTextureRangesOverlap(reader.range, range)) {
-			addDependencyEdge(dependencies, reader.nodeId, nodeId, access.resource, false);
-		}
+	if (read && dependencies.reportDependencies) {
+		if (state) state.pendingReaders.push({ nodeId, range });
+		else textureStates.set(access.resource.id, { lastWrites: [], pendingReaders: [{ nodeId, range }] });
 	}
+}
+
+function recordTextureWrite(
+	resourceFor: ResourceResolver,
+	access: InternalAccess,
+	nodeId: number,
+	textureStates: Map<number, TextureAccessState>,
+	dependencies: MutableDependencyAnalysis,
+): void {
+	const state = textureStates.get(access.resource.id);
+	const range = resolveTextureStateRange(resourceFor, access);
+	if (state && dependencies.reportDependencies) {
+		if (!access.consumesPreviousValue) {
+			addOrderingEdges(dependencies, nodeId, access.resource, state.lastWrites, range, resolvedTextureRangesOverlap);
+		}
+		addOrderingEdges(dependencies, nodeId, access.resource, state.pendingReaders, range, resolvedTextureRangesOverlap);
+	}
+	const lastWrites = state ? subtractTextureAccessStateEntries(state.lastWrites, range) : [];
+	lastWrites.push({ nodeId, range, producesValue: access.producesValue });
 	textureStates.set(access.resource.id, {
-		lastWrites: [
-			...subtractTextureAccessStateEntries(state.lastWrites, range),
-			{ nodeId, range, producesValue: access.producesValue },
-		],
-		pendingReaders: subtractTextureAccessStateEntries(state.pendingReaders, range),
+		lastWrites,
+		pendingReaders: state?.pendingReaders.length ? subtractTextureAccessStateEntries(state.pendingReaders, range) : [],
 	});
 }
 
-function recordBufferDependency(
+function consumeBufferValue(
 	resourceFor: ResourceResolver,
 	access: InternalAccess,
 	nodeId: number,
 	bufferStates: Map<number, BufferAccessState>,
 	dependencies: MutableDependencyAnalysis,
 ): void {
-	const resource = resourceFor(access.resource);
-	const existing = bufferStates.get(access.resource.id);
-	const state: BufferAccessState = existing ?? {
-		lastWriters: [],
-		pendingReaders: [],
-	};
 	const range = resolveBufferAccessRange(resourceFor, access);
+	if (range.size === 0) return;
+	const resource = resourceFor(access.resource);
+	const state = bufferStates.get(access.resource.id);
+	const writers = state?.lastWriters.filter((writer) => bufferRangesOverlap(writer.range, range)) ?? [];
+	const read = access.mode === 'read';
+	if (resource.initialContents === 'undefined' && !bufferRangeCoveredByWriters(range, writers)) {
+		const reason = read ? 'is read' : 'preserves contents';
+		throw new FrameGraphError(
+			read ? FRAME_GRAPH_ERROR_CODES.ReadBeforeWrite : FRAME_GRAPH_ERROR_CODES.PreserveBeforeWrite,
+			`Buffer "${access.resource.label ?? access.resource.id}" with undefined initial contents ${reason} before it is produced.`,
+			{ phase: 'compile', nodeId, resourceId: access.resource.id, context: { range } },
+		);
+	}
+	for (const writer of writers) {
+		addDependencyEdge(dependencies, writer.nodeId, nodeId, access.resource, 'value');
+	}
+	if (read && dependencies.reportDependencies) {
+		if (state) state.pendingReaders.push({ nodeId, range });
+		else bufferStates.set(access.resource.id, { lastWriters: [], pendingReaders: [{ nodeId, range }] });
+	}
+}
 
-	if (access.mode === 'read') {
-		const overlappingWriters = state.lastWriters.filter((writer) => bufferRangesOverlap(writer.range, range));
-		if (resource.initialContents === 'undefined' && !bufferRangeCoveredByWriters(range, overlappingWriters)) {
-			throw new FrameGraphError(
-				FRAME_GRAPH_ERROR_CODES.ReadBeforeWrite,
-				`Buffer "${access.resource.label ?? access.resource.id}" with undefined initial contents is read before it is produced.`,
-				{ phase: 'compile', nodeId, resourceId: access.resource.id, context: { range } },
-			);
+function recordBufferWrite(
+	resourceFor: ResourceResolver,
+	access: InternalAccess,
+	nodeId: number,
+	bufferStates: Map<number, BufferAccessState>,
+	dependencies: MutableDependencyAnalysis,
+): void {
+	if (!access.producesValue) return;
+	const range = resolveBufferAccessRange(resourceFor, access);
+	if (range.size === 0) return;
+	const state = bufferStates.get(access.resource.id);
+	if (state && dependencies.reportDependencies) {
+		if (!access.consumesPreviousValue) {
+			addOrderingEdges(dependencies, nodeId, access.resource, state.lastWriters, range, bufferRangesOverlap);
 		}
-		for (const writer of overlappingWriters) {
-			if (writer.nodeId !== nodeId) {
-				addDependencyEdge(dependencies, writer.nodeId, nodeId, access.resource, true);
-			}
-		}
-		state.pendingReaders.push({ nodeId, range });
-		bufferStates.set(access.resource.id, state);
-		return;
+		addOrderingEdges(dependencies, nodeId, access.resource, state.pendingReaders, range, bufferRangesOverlap);
 	}
-
-	if (!access.producesValue) {
-		return;
-	}
-	const overlappingWriters = state.lastWriters.filter((writer) => (
-		writer.nodeId !== nodeId && bufferRangesOverlap(writer.range, range)
-	));
-	if (access.consumesPreviousValue) {
-		if (resource.initialContents === 'undefined' && !bufferRangeCoveredByWriters(range, overlappingWriters)) {
-			throw new FrameGraphError(
-				FRAME_GRAPH_ERROR_CODES.PreserveBeforeWrite,
-				`Buffer "${access.resource.label ?? access.resource.id}" with undefined initial contents preserves contents before it is produced.`,
-				{ phase: 'compile', nodeId, resourceId: access.resource.id, context: { range } },
-			);
-		}
-		for (const writer of overlappingWriters) {
-			addDependencyEdge(dependencies, writer.nodeId, nodeId, access.resource, true);
-		}
-	}
-	else {
-		for (const writer of overlappingWriters) {
-			addDependencyEdge(dependencies, writer.nodeId, nodeId, access.resource, false);
-		}
-	}
-	for (const reader of state.pendingReaders) {
-		if (reader.nodeId !== nodeId && bufferRangesOverlap(reader.range, range)) {
-			addDependencyEdge(dependencies, reader.nodeId, nodeId, access.resource, false);
-		}
-	}
+	const lastWriters = state ? subtractBufferRange(state.lastWriters, range) : [];
+	lastWriters.push({ nodeId, range });
 	bufferStates.set(access.resource.id, {
-		lastWriters: [
-			...subtractBufferRange(state.lastWriters, range),
-			{ nodeId, range },
-		],
-		pendingReaders: subtractBufferRange(state.pendingReaders, range),
+		lastWriters,
+		pendingReaders: state?.pendingReaders.length ? subtractBufferRange(state.pendingReaders, range) : [],
 	});
 }
 
-function collectRetainedNodes(input: GraphCompilerInput, dependencies: DependencyAnalysis): RetentionAnalysis {
+function collectRetainedNodes(input: Compilation, dependencies: DependencyAnalysis): RetentionAnalysis {
 	const retained = new Set<number>();
 	const roots: InternalGraphRoot[] = [];
 	const visit = (nodeId: number) => {
@@ -441,7 +407,7 @@ function collectRetainedNodes(input: GraphCompilerInput, dependencies: Dependenc
 }
 
 function buildCompiledPlan(
-	input: GraphCompilerInput,
+	input: Compilation,
 	dependencies: DependencyAnalysis,
 	retention: RetentionAnalysis,
 ): CompileFrameGraphResult {
@@ -449,27 +415,20 @@ function buildCompiledPlan(
 	const { orderedNodes, lifetimeByResource, physicalAllocations } = compileResources;
 	const executionSegments = buildExecutionSegments(orderedNodes);
 
-	const reportResourceIds = new Set<number>([
-		...input.nodes.flatMap((node) => node.accesses.map((access) => access.resource.id)),
-		...retention.roots.flatMap((root) => root.resourceId !== undefined ? [root.resourceId] : []),
-	]);
-	const executionResourceIds = new Set<number>(
-		orderedNodes.flatMap((node) => node.accesses.map((access) => access.resource.id)),
-	);
 	const toCompiledResource = (resource: InternalResource) => ({
 		resource,
-		usage: input.effectiveResourceUsage(resource),
+		usage: input.validation.effectiveResourceUsage(resource),
 		lifetime: lifetimeByResource.get(resource.handle.id),
 		physicalAllocationId: physicalAllocations.get(resource.handle.id)?.id,
 	});
 	const resources = [...input.resources.values()]
-		.filter((resource) => executionResourceIds.has(resource.handle.id))
-		.map(toCompiledResource);
-	const reportResources = [...input.resources.values()]
-		.filter((resource) => reportResourceIds.has(resource.handle.id))
+		.filter((resource) => lifetimeByResource.has(resource.handle.id))
 		.map(toCompiledResource);
 
 	const plan: InternalCompiledPlan = {
+		textureViews: input.validation.retainedViews,
+		debugGroupByNodeId: buildDebugGroups(input, orderedNodes),
+		frameGraphSegmentCount: executionSegments.filter((segment) => segment.kind === 'frame-graph').length,
 		nodes: orderedNodes,
 		resources,
 		executionSegments,
@@ -478,6 +437,18 @@ function buildCompiledPlan(
 	if (!input.report) {
 		return { plan };
 	}
+	// Diagnostics also include culled accesses and initial-only roots. Neither
+	// needs an execution lifetime or a resource in the compact plan.
+	const reportResourceIds = new Set<number>();
+	for (const node of input.nodes) {
+		for (const access of node.accesses) reportResourceIds.add(access.resource.id);
+	}
+	for (const root of retention.roots) {
+		if (root.resourceId !== undefined) reportResourceIds.add(root.resourceId);
+	}
+	const reportResources = [...input.resources.values()]
+		.filter((resource) => reportResourceIds.has(resource.handle.id))
+		.map(toCompiledResource);
 	return {
 		plan,
 		report: buildCompilationReport(
@@ -493,7 +464,7 @@ function buildCompiledPlan(
 }
 
 function buildCompilationReport(
-	input: GraphCompilerInput,
+	input: Compilation,
 	retention: RetentionAnalysis,
 	dependencies: DependencyAnalysis,
 	orderedNodes: readonly InternalNode[],
@@ -503,10 +474,12 @@ function buildCompilationReport(
 ): FrameGraphCompilationReport {
 	const recordingOrderByNodeId = new Map(input.nodes.map((node, order) => [node.id, order]));
 	const orderByNodeId = new Map(orderedNodes.map((node, order) => [node.id, order]));
+	const referencedViewIds = new Set<number>();
 	let nextAccessId = 1;
 	const accesses = input.nodes.flatMap((node) => node.accesses
 		.filter((access) => access.graphEffect !== false)
 		.map((access): FrameGraphCompilationAccess => {
+			if (access.textureView) referencedViewIds.add(access.textureView.id);
 			const order = orderByNodeId.get(node.id);
 			const textureRegion = access.resource.kind === 'texture'
 				? toCompiledTextureRegion(
@@ -590,7 +563,7 @@ function buildCompilationReport(
 			};
 		}),
 		textureViews: [...input.textureViews.values()]
-			.filter((view) => accesses.some((access) => access.textureViewId === view.handle.id))
+			.filter((view) => referencedViewIds.has(view.handle.id))
 			.map((view) => ({
 				id: view.handle.id,
 				resourceId: view.texture.id,
@@ -606,9 +579,8 @@ function buildCompilationReport(
 			})),
 		debugGroups: input.debugGroups.map((group) => ({ ...group })),
 		accesses,
-		dependencies: (dependencies.reportDependencies ?? [])
-			.filter((dependency) => retention.retained.has(dependency.fromNodeId) && retention.retained.has(dependency.toNodeId))
-			.map((dependency) => ({ ...dependency })),
+		dependencies: [...(dependencies.reportDependencies?.values() ?? [])]
+			.filter((dependency) => retention.retained.has(dependency.fromNodeId) && retention.retained.has(dependency.toNodeId)),
 		roots: retention.roots.map((root) => ({ ...root })),
 		allocations: [...uniqueAllocations.values()]
 			.sort((a, b) => a.id - b.id)
@@ -629,12 +601,12 @@ function buildCompilationReport(
 		executionSegments: executionSegments.map((segment) => ({
 			index: segment.index,
 			kind: segment.kind,
-			nodeIds: [...segment.nodeIds],
+			nodeIds: segment.nodes.map((node) => node.id),
 		})),
 	};
 }
 
-function estimateAllocationByteSize(input: GraphCompilerInput, allocation: PhysicalAllocation): number {
+function estimateAllocationByteSize(input: Compilation, allocation: PhysicalAllocation): number {
 	const resourceId = allocation.resourceIds[0];
 	if (resourceId === undefined) {
 		throw new FrameGraphError(FRAME_GRAPH_ERROR_CODES.Internal, 'Physical allocation ' + allocation.id + ' has no logical resources.', { phase: 'compile' });
@@ -664,19 +636,38 @@ function toReportNode(
 	};
 }
 
+function buildDebugGroups(
+	input: GraphCompilerInput,
+	nodes: readonly InternalNode[],
+): ReadonlyMap<number, CompiledDebugGroup> | undefined {
+	if (!input.nodeDebugGroupIds.size) return undefined;
+	// Parents are recorded before their children. Only paths to retained nodes survive compilation.
+	const groups = new Map<number, CompiledDebugGroup>();
+	for (const group of input.debugGroups) {
+		const parent = group.parentId === undefined ? undefined : groups.get(group.parentId);
+		groups.set(group.id, { label: group.label, depth: (parent?.depth ?? 0) + 1, parent });
+	}
+	const byNode = new Map<number, CompiledDebugGroup>();
+	for (const node of nodes) {
+		const id = input.nodeDebugGroupIds.get(node.id);
+		if (id !== undefined) byNode.set(node.id, groups.get(id)!);
+	}
+	return byNode.size ? byNode : undefined;
+}
+
 function buildExecutionSegments(orderedNodes: readonly InternalNode[]): InternalExecutionSegment[] {
 	const segments: InternalExecutionSegment[] = [];
-	let frameGraphNodeIds: number[] = [];
+	let frameGraphNodes: InternalNode[] = [];
 	const flushFrameGraphSegment = () => {
-		if (frameGraphNodeIds.length === 0) {
+		if (frameGraphNodes.length === 0) {
 			return;
 		}
 		segments.push({
 			index: segments.length,
 			kind: 'frame-graph',
-			nodeIds: frameGraphNodeIds,
+			nodes: frameGraphNodes,
 		});
-		frameGraphNodeIds = [];
+		frameGraphNodes = [];
 	};
 
 	for (const node of orderedNodes) {
@@ -685,18 +676,18 @@ function buildExecutionSegments(orderedNodes: readonly InternalNode[]): Internal
 			segments.push({
 				index: segments.length,
 				kind: 'external-submission',
-				nodeIds: [node.id],
+				nodes: [node],
 			});
 			continue;
 		}
-		frameGraphNodeIds.push(node.id);
+		frameGraphNodes.push(node);
 	}
 	flushFrameGraphSegment();
 	return segments;
 }
 
 function buildCompileResources(
-	input: GraphCompilerInput,
+	input: Compilation,
 	retained: ReadonlySet<number>,
 ): CompileResources {
 	const orderedNodes = input.nodes.filter((node) => retained.has(node.id));
@@ -734,7 +725,7 @@ function computeLifetimes(nodes: readonly InternalNode[], orderIndex: ReadonlyMa
 }
 
 function buildPhysicalAllocations(
-	input: GraphCompilerInput,
+	input: Compilation,
 	lifetimes: readonly InternalResourceLifetime[],
 ): Map<number, PhysicalAllocation> {
 	let nextPhysicalId = 1;
@@ -748,7 +739,7 @@ function buildPhysicalAllocations(
 
 	for (const lifetime of transientLifetimes) {
 		const resource = input.resourceFor(lifetime.resource);
-		const key = input.resourcePoolKey(resource);
+		const key = input.validation.resourcePoolKey(resource);
 		let allocationsByKey = allocationsByKindAndKey.get(resource.handle.kind);
 		if (!allocationsByKey) {
 			allocationsByKey = new Map();
@@ -795,30 +786,6 @@ function buildPhysicalAllocations(
 	return allocationByResource;
 }
 
-export function resolveTextureAccessRange(
-	resourceFor: ResourceResolver,
-	access: InternalAccess,
-): InternalTextureRegion {
-	if (access.resource.kind !== 'texture') {
-		throw new FrameGraphError(FRAME_GRAPH_ERROR_CODES.Internal, 'Buffer access does not have a texture subresource range.', { phase: 'compile', resourceId: access.resource.id });
-	}
-	if (access.textureRegion) {
-		return access.textureRegion;
-	}
-	const desc = resourceFor(access.resource).desc as TextureDesc;
-	const [, , depthOrArrayLayers] = textureSizeTuple(desc.size);
-	const dimension = desc.dimension ?? '2d';
-	return {
-		baseMipLevel: 0,
-		mipLevelCount: desc.mipLevelCount ?? 1,
-		baseArrayLayer: 0,
-		arrayLayerCount: dimension === '2d' ? depthOrArrayLayers : 1,
-		baseDepthSlice: 0,
-		depthSliceCount: dimension === '3d' ? depthOrArrayLayers : 1,
-		aspect: (access.access === TextureAccess.DepthRead || access.access === TextureAccess.DepthWrite) ? 'depth-only' : 'all',
-	};
-}
-
 export function normalizeTextureRootRange(desc: TextureDesc, selected?: InternalTextureRegion): FrameGraphResourceRange {
 	const dimension = desc.dimension ?? '2d';
 	const depth = textureSizeTuple(desc.size)[2];
@@ -835,7 +802,7 @@ export function normalizeTextureRootRange(desc: TextureDesc, selected?: Internal
 				baseArrayLayer: selected?.baseArrayLayer ?? 0,
 				arrayLayerCount: selected?.arrayLayerCount ?? (dimension === '2d' ? depth : 1),
 				baseDepthSlice: selected?.baseDepthSlice ?? 0,
-				depthSliceCount: dimension === '3d' ? Math.min(selected?.depthSliceCount ?? depth, Math.max(1, Math.floor(depth / 2 ** mip)) - (selected?.baseDepthSlice ?? 0)) : 1,
+				depthSliceCount: dimension === '3d' ? Math.min(selected?.depthSliceCount ?? depth, textureMipExtent(depth, mip) - (selected?.baseDepthSlice ?? 0)) : 1,
 				aspect,
 			}, desc));
 		}
@@ -1064,19 +1031,8 @@ function resolveBufferAccessRange(resourceFor: ResourceResolver, access: Interna
 	return resolveBufferRange(resourceFor, access.resource, access.bufferRange);
 }
 
-export function resolveBufferRange(
-	resourceFor: ResourceResolver,
-	handle: BufferHandle,
-	range: BufferRange | undefined,
-): ResolvedBufferRange {
-	const desc = resourceFor(handle).desc as BufferDesc;
-	const offset = Number(range?.offset ?? 0);
-	const size = range?.size === undefined ? desc.size - offset : Number(range.size);
-	return { offset, size };
-}
-
 export function bufferRangesOverlap(a: ResolvedBufferRange, b: ResolvedBufferRange): boolean {
-	return numericRangesOverlap(a.offset, a.size, b.offset, b.size);
+	return a.size > 0 && b.size > 0 && numericRangesOverlap(a.offset, a.size, b.offset, b.size);
 }
 
 function subtractBufferRange(
@@ -1135,37 +1091,19 @@ function bufferRangeCoveredByWriters(
 	return coveredEnd >= range.offset + range.size;
 }
 
-export function textureRegionsOverlap(a: InternalTextureRegion, b: InternalTextureRegion): boolean {
-	return numericRangesOverlap(a.baseMipLevel, a.mipLevelCount, b.baseMipLevel, b.mipLevelCount)
-		&& numericRangesOverlap(a.baseArrayLayer, a.arrayLayerCount, b.baseArrayLayer, b.arrayLayerCount)
-		&& numericRangesOverlap(a.baseDepthSlice, a.depthSliceCount, b.baseDepthSlice, b.depthSliceCount)
-		&& textureAspectsOverlap(a.aspect, b.aspect);
-}
-
-export function textureSubresourcesAlias(a: InternalTextureRegion, b: InternalTextureRegion): boolean {
-	return numericRangesOverlap(a.baseMipLevel, a.mipLevelCount, b.baseMipLevel, b.mipLevelCount)
-		&& numericRangesOverlap(a.baseArrayLayer, a.arrayLayerCount, b.baseArrayLayer, b.arrayLayerCount)
-		&& textureAspectsOverlap(a.aspect, b.aspect);
-}
-
-function numericRangesOverlap(aBase: number, aCount: number, bBase: number, bCount: number): boolean {
-	return aBase < bBase + bCount && bBase < aBase + aCount;
-}
-
-function textureAspectsOverlap(a: GPUTextureAspect, b: GPUTextureAspect): boolean {
-	return a === 'all' || b === 'all' || a === b;
-}
-
-function addEdge(edges: Map<number, Set<number>>, from: number, to: number): void {
-	if (from === to) {
-		return;
+function addOrderingEdges<Range>(
+	dependencies: MutableDependencyAnalysis,
+	nodeId: number,
+	resource: ResourceHandle,
+	entries: readonly { readonly nodeId: number; readonly range: Range }[],
+	range: Range,
+	overlaps: (a: Range, b: Range) => boolean,
+): void {
+	for (const entry of entries) {
+		if (overlaps(entry.range, range)) {
+			addDependencyEdge(dependencies, entry.nodeId, nodeId, resource, 'ordering');
+		}
 	}
-	let targets = edges.get(from);
-	if (!targets) {
-		targets = new Set();
-		edges.set(from, targets);
-	}
-	targets.add(to);
 }
 
 function addDependencyEdge(
@@ -1173,16 +1111,23 @@ function addDependencyEdge(
 	from: number,
 	to: number,
 	resource: ResourceHandle,
-	contributesValue: boolean,
+	kind: ReportDependency['kind'],
 ): void {
-	const reportDependencies = dependencies.reportDependencies;
-	if (contributesValue) {
-		addEdge(dependencies.valueReverseEdges, to, from);
-		if (reportDependencies && !reportDependencies.some((edge) => edge.fromNodeId === from && edge.toNodeId === to && edge.resourceId === resource.id && edge.kind === 'value')) {
-			reportDependencies.push({ fromNodeId: from, toNodeId: to, resourceId: resource.id, kind: 'value' });
+	if (from === to) return;
+	if (kind === 'value') {
+		let producers = dependencies.valueReverseEdges.get(to);
+		if (!producers) {
+			producers = new Set();
+			dependencies.valueReverseEdges.set(to, producers);
 		}
+		producers.add(from);
 	}
-	else if (reportDependencies && !reportDependencies.some((edge) => edge.fromNodeId === from && edge.toNodeId === to && edge.resourceId === resource.id)) {
-		reportDependencies.push({ fromNodeId: from, toNodeId: to, resourceId: resource.id, kind: 'ordering' });
-	}
+	const edges = dependencies.reportDependencies;
+	if (!edges) return;
+	// One edge per resource and node pair, in first-seen order. A value
+	// dependency subsumes ordering hazards on any other overlapping range.
+	const key = `${from}:${to}:${resource.id}`;
+	const previous = edges.get(key);
+	if (previous && (kind === 'ordering' || previous.kind === 'value')) return;
+	edges.set(key, { fromNodeId: from, toNodeId: to, resourceId: resource.id, kind });
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
 	type BufferHandle,
 	type FrameGraphCompilationReport,
-	type FrameGraphRecorder,
+	type CompiledFrame,
 	type TextureHandle,
 } from '../src/index.ts';
 
@@ -162,14 +162,14 @@ export function compiledResource(compiled: FrameGraphCompilationReport, handle: 
 	return resource;
 }
 
-export function internalCompiledPlan(graph: FrameGraphRecorder): {
+export function internalCompiledPlan(frame: CompiledFrame): {
 	readonly physicalAllocations: ReadonlyMap<number, unknown>;
 } | undefined {
-	return (graph as unknown as {
-		readonly compiledPlan?: {
+	return (frame as unknown as {
+		readonly plan?: {
 			readonly physicalAllocations: ReadonlyMap<number, unknown>;
 		};
-	}).compiledPlan;
+	}).plan;
 }
 
 export function allocationResourceLabels(compiled: FrameGraphCompilationReport, physicalResourceId: number | undefined): Set<string | number> {

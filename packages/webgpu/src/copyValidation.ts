@@ -3,7 +3,6 @@ import type {
 	BufferHandle,
 	BufferRange,
 	CopyOperation,
-	ResourceHandle,
 	TextureDesc,
 	TextureHandle,
 } from './types.ts';
@@ -15,6 +14,7 @@ import {
 	originTuple,
 	snapshotExtent3D,
 	snapshotOrigin3D,
+	textureMipExtent,
 	textureSizeTuple,
 } from './resourceDescriptors.ts';
 import {
@@ -24,19 +24,18 @@ import {
 import { FRAME_GRAPH_ERROR_CODES, FrameGraphError } from './error.ts';
 import type {
 	InternalNode,
+	InternalNodeOf,
+	ResourceResolver,
 	InternalCopyOperation,
-	InternalResource,
 	InternalTextureRegion,
 } from './internalTypes.ts';
-
-export type ResourceResolver = (handle: ResourceHandle) => InternalResource;
 
 export function textureCopyIsEmpty(copySize: GPUExtent3D): boolean {
 	const [width, height, depth] = textureSizeTuple(copySize);
 	return width === 0 || height === 0 || depth === 0;
 }
 
-export function snapshotCopyOperation(operation: CopyOperation, index: number): InternalCopyOperation {
+export function snapshotCopyOperation(operation: CopyOperation, index: number, resourceFor: ResourceResolver): InternalCopyOperation {
 	const prefix = `Copy operation ${index}`;
 	switch (operation.type) {
 		case 'buffer-to-buffer':
@@ -44,7 +43,9 @@ export function snapshotCopyOperation(operation: CopyOperation, index: number): 
 		case 'texture-to-texture':
 			return {
 				...operation,
+				sourceAspect: operation.sourceAspect ?? defaultTextureCopyAspect(resourceFor, operation.source),
 				sourceOrigin: snapshotOrigin3D(operation.sourceOrigin, `${prefix} sourceOrigin`, { code: FRAME_GRAPH_ERROR_CODES.InvalidNodeOperation, phase: 'record', resourceId: operation.source.id }),
+				destinationAspect: operation.destinationAspect ?? defaultTextureCopyAspect(resourceFor, operation.destination),
 				destinationOrigin: snapshotOrigin3D(operation.destinationOrigin, `${prefix} destinationOrigin`, { code: FRAME_GRAPH_ERROR_CODES.InvalidNodeOperation, phase: 'record', resourceId: operation.destination.id }),
 				copySize: snapshotExtent3D(operation.copySize, `${prefix} copySize`, { code: FRAME_GRAPH_ERROR_CODES.InvalidNodeOperation, phase: 'record' }),
 			};
@@ -52,12 +53,14 @@ export function snapshotCopyOperation(operation: CopyOperation, index: number): 
 			return {
 				...operation,
 				sourceLayout: { ...operation.sourceLayout },
+				destinationAspect: operation.destinationAspect ?? defaultTextureCopyAspect(resourceFor, operation.destination),
 				destinationOrigin: snapshotOrigin3D(operation.destinationOrigin, `${prefix} destinationOrigin`, { code: FRAME_GRAPH_ERROR_CODES.InvalidNodeOperation, phase: 'record', resourceId: operation.destination.id }),
 				copySize: snapshotExtent3D(operation.copySize, `${prefix} copySize`, { code: FRAME_GRAPH_ERROR_CODES.InvalidNodeOperation, phase: 'record' }),
 			};
 		case 'texture-to-buffer':
 			return {
 				...operation,
+				sourceAspect: operation.sourceAspect ?? defaultTextureCopyAspect(resourceFor, operation.source),
 				sourceOrigin: snapshotOrigin3D(operation.sourceOrigin, `${prefix} sourceOrigin`, { code: FRAME_GRAPH_ERROR_CODES.InvalidNodeOperation, phase: 'record', resourceId: operation.source.id }),
 				destinationLayout: { ...operation.destinationLayout },
 				copySize: snapshotExtent3D(operation.copySize, `${prefix} copySize`, { code: FRAME_GRAPH_ERROR_CODES.InvalidNodeOperation, phase: 'record' }),
@@ -136,8 +139,8 @@ export function textureCopyOverwritesSubresource(
 	const desc = resourceFor(handle).desc as TextureDesc;
 	const [width, height] = textureSizeTuple(desc.size);
 	const mip = mipLevel ?? 0;
-	const mipWidth = Math.max(1, width >> mip);
-	const mipHeight = (desc.dimension ?? '2d') === '1d' ? 1 : Math.max(1, height >> mip);
+	const mipWidth = textureMipExtent(width, mip);
+	const mipHeight = (desc.dimension ?? '2d') === '1d' ? 1 : textureMipExtent(height, mip);
 	return originX === 0
 		&& originY === 0
 		&& copyWidth === mipWidth
@@ -159,9 +162,9 @@ export function bufferTextureCopyFootprint(
 
 export function validateCopyNodeDescriptor(
 	resourceFor: ResourceResolver,
-	node: InternalNode,
+	node: InternalNodeOf<'copy'>,
 ): void {
-	for (const operation of node.copyOperations ?? []) {
+	for (const operation of node.copyOperations) {
 		switch (operation.type) {
 			case 'buffer-to-buffer':
 				validateBufferCopyRange(resourceFor, node, operation.source, operation.sourceOffset ?? 0, operation.size, 'source');
@@ -228,10 +231,10 @@ function validateTextureCopyRange(
 		throw new FrameGraphError(FRAME_GRAPH_ERROR_CODES.InvalidNodeOperation, `Texture copy range for "${handle.label ?? handle.id}" exceeds declared mip levels.`, { phase: 'compile', nodeId: node.id, resourceId: handle.id });
 	}
 	const [baseWidth, baseHeight, depthOrArrayLayers] = textureSizeTuple(desc.size);
-	const width = Math.max(1, Math.floor(baseWidth / (2 ** resolvedMipLevel)));
-	const height = Math.max(1, Math.floor(baseHeight / (2 ** resolvedMipLevel)));
+	const width = textureMipExtent(baseWidth, resolvedMipLevel);
+	const height = textureMipExtent(baseHeight, resolvedMipLevel);
 	const depth = desc.dimension === '3d'
-		? Math.max(1, Math.floor(depthOrArrayLayers / (2 ** resolvedMipLevel)))
+		? textureMipExtent(depthOrArrayLayers, resolvedMipLevel)
 		: depthOrArrayLayers;
 	const blockInfo = getTextureFormatInfo(desc.format).blockInfo;
 	const physicalWidth = blockInfo ? Math.ceil(width / blockInfo.width) * blockInfo.width : width;

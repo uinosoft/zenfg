@@ -446,6 +446,40 @@ test('clear defaults stop at the imported logical buffer boundary', () => {
 	}
 });
 
+test('unwrap expires after every callback, including failure and later executions', () => {
+	const frame = new FrameGraph(mockDevice()).beginFrame();
+	const data = buffer('data');
+	const use = frame.use(frame.importBuffer(data), BufferAccess.StorageRead);
+	let previous: (() => GPUBuffer) | undefined;
+	let fail = false;
+	frame.command({
+		uses: [use],
+		encode({ unwrap }) {
+			if (previous) assert.throws(previous, { code: 'FG4010' });
+			previous = () => unwrap(use);
+			assert.equal(previous(), data);
+			if (fail) throw new Error('encode failed');
+		},
+	});
+	const compiled = frame.compile({ report: true });
+	compiled.execute();
+	assert.throws(previous!, { code: 'FG4010' });
+	fail = true;
+	assert.throws(() => compiled.execute(), /encode failed/);
+	assert.throws(previous!, { code: 'FG4010' });
+	fail = false;
+	compiled.execute();
+});
+
+test('resource and view IDs stay immutable when JavaScript bypasses readonly typing', () => {
+	const frame = new FrameGraph(mockDevice()).beginFrame();
+	const target = frame.importTexture(texture('target'));
+	const handles = [target, frame.createTextureView(target), frame.createBuffer({ size: 16 })];
+	for (const handle of handles) {
+		assert.equal(Reflect.set(handle, 'id', 123), false);
+	}
+});
+
 test('command encode can only unwrap declared imported resources', () => {
 	const device = mockDevice();
 	const graph = new FrameGraph(device).beginFrame();

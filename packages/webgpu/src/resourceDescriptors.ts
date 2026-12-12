@@ -78,6 +78,11 @@ export function textureSizeTuple(size: TextureSize): readonly [number, number, n
 	return [objectSize.width, objectSize.height ?? 1, objectSize.depthOrArrayLayers ?? 1];
 }
 
+/** Mip extents shrink along spatial axes, excluding array layers. */
+export function textureMipExtent(base: number, mipLevel: number): number {
+	return Math.max(1, Math.floor(base / 2 ** mipLevel));
+}
+
 /** Estimates the graph-visible byte footprint of a texture descriptor. */
 export function estimateTextureByteSize(desc: TextureDesc): number {
 	const blockInfo = textureEstimateBlockInfo(desc.format);
@@ -87,11 +92,10 @@ export function estimateTextureByteSize(desc: TextureDesc): number {
 	let bytes = 0;
 
 	for (let mipLevel = 0; mipLevel < mipLevelCount; mipLevel++) {
-		const divisor = 2 ** mipLevel;
-		const width = Math.max(1, Math.floor(baseWidth / divisor));
-		const height = Math.max(1, Math.floor(baseHeight / divisor));
+		const width = textureMipExtent(baseWidth, mipLevel);
+		const height = textureMipExtent(baseHeight, mipLevel);
 		const depth = desc.dimension === '3d'
-			? Math.max(1, Math.floor(baseDepth / divisor))
+			? textureMipExtent(baseDepth, mipLevel)
 			: baseDepth;
 		bytes += Math.ceil(width / blockInfo.width)
 			* Math.ceil(height / blockInfo.height)
