@@ -25,10 +25,14 @@ impl NormalizedRange {
 
     pub(crate) fn overlaps(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Buffer(a), Self::Buffer(b)) => a.start < b.end && b.start < a.end,
+            (Self::Buffer(a), Self::Buffer(b)) => {
+                !a.is_empty() && !b.is_empty() && a.start < b.end && b.start < a.end
+            }
             (Self::Texture(a), Self::Texture(b)) => a.iter().any(|left| {
                 b.iter().any(|right| {
-                    left.base_mip_level == right.base_mip_level
+                    left.slice_count != 0
+                        && right.slice_count != 0
+                        && left.base_mip_level == right.base_mip_level
                         && left.aspect == right.aspect
                         && left.base_slice < right.base_slice + right.slice_count
                         && right.base_slice < left.base_slice + left.slice_count
