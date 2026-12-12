@@ -3,7 +3,8 @@ use serde_json::{Map, Value, json};
 use crate::{
     FRAME_GRAPH_SNAPSHOT_FORMAT, FRAME_GRAPH_SNAPSHOT_VERSION, FrameGraphSnapshotV1,
     LEGACY_CANDIDATE_FRAME_GRAPH_SNAPSHOT_FORMAT, SnapshotDecodeError, SnapshotDecodeResult,
-    SnapshotDecodeSource, SnapshotIssue, validate_frame_graph_snapshot,
+    SnapshotDecodeSource, SnapshotIssue, json::canonicalize_integral_numbers,
+    validate_frame_graph_snapshot,
 };
 
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
@@ -1172,26 +1173,6 @@ fn numeric_safe_integer(value: Option<&Value>) -> Option<u64> {
     let value = number.as_f64()?;
     (value.is_finite() && value >= 0.0 && value <= MAX_SAFE_INTEGER as f64 && value.fract() == 0.0)
         .then_some(value as u64)
-}
-
-fn canonicalize_integral_numbers(value: &mut Value) {
-    match value {
-        Value::Array(values) => values.iter_mut().for_each(canonicalize_integral_numbers),
-        Value::Object(values) => values.values_mut().for_each(canonicalize_integral_numbers),
-        Value::Number(number) => {
-            if let Some(value) = number.as_f64()
-                && value.is_finite()
-                && value.fract() == 0.0
-            {
-                if value >= 0.0 && value <= u64::MAX as f64 {
-                    *number = serde_json::Number::from(value as u64);
-                } else if value >= i64::MIN as f64 && value <= i64::MAX as f64 {
-                    *number = serde_json::Number::from(value as i64);
-                }
-            }
-        }
-        _ => {}
-    }
 }
 
 fn failure<T>(

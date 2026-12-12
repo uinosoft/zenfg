@@ -57,6 +57,13 @@
       {"code":"invalid-extension-name","path":"/extensions/crlf.item\r\n","message":"Extension names must be namespace-qualified."}
     ] },
     {"id":"identifier-whitespace-unicode","file":"valid/identifier-whitespace-unicode.json","input":"v1","category":"valid","schemaValid":true,"runtimeValid":true,"issues":[]},
+    {"id":"dependency-nul-ids","file":"valid/dependency-nul-ids.json","input":"v1","category":"valid","schemaValid":true,"runtimeValid":true,"issues":[]},
+    {"id":"root-producer-access","file":"invalid/root-producer-access.json","input":"v1","category":"semantic-invalid","schemaValid":true,"runtimeValid":false,"issues":[
+      {"code":"invalid-root-producer","path":"/graph/roots/0/resolution/producerNodeIds/0","message":"Producer must have a value-producing write to the selected resource range."},
+      {"code":"invalid-root-producer","path":"/graph/roots/1/resolution/producerNodeIds/0","message":"Producer must have a value-producing write to the selected resource range."},
+      {"code":"invalid-root-producer","path":"/graph/roots/2/resolution/producerNodeIds/0","message":"Producer must have a value-producing write to the selected resource range."},
+      {"code":"invalid-root-producer","path":"/graph/roots/3/resolution/producerNodeIds/0","message":"Producer must have a value-producing write to the selected resource range."}
+    ]},
     {"id":"snapshot-1.1-float","file":"valid/snapshot-1.1-float.json","input":"v1","category":"valid","schemaValid":false,"runtimeValid":true,"canonical":"valid/snapshot-1.1.expected.json","issues":[{"code":"snapshot-v1.1-migrated","path":"","message":"Snapshot 1.1 was migrated to ZenFG Snapshot 1.2; CPU timing was not collected."}]},
     {"id":"cpu-all-node-kinds","file":"valid/cpu-all-node-kinds.json","input":"v1","category":"valid","schemaValid":true,"runtimeValid":true,"issues":[]},
     {"id":"cpu-partial","file":"valid/cpu-partial.json","input":"v1","category":"valid","schemaValid":true,"runtimeValid":true,"issues":[]},

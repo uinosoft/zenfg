@@ -44,6 +44,30 @@ fn accepts_typescript_golden_fixtures_and_round_trips() {
     }
 }
 
+#[test]
+fn preserves_opaque_extension_numbers_during_decode_and_encode() {
+    let mut input: Value =
+        serde_json::from_str(&read(corpus().join("fixtures/minimal.fgsnapshot.json"))).unwrap();
+    input["capture"]["frameIndex"] = serde_json::json!(1.0);
+    let payload = serde_json::json!({
+        "ids": [9_007_199_254_740_993_u64, -9_007_199_254_740_993_i64, u64::MAX],
+        "integralFloat": 42.0,
+    });
+    input["extensions"]["example.numbers"] = payload.clone();
+    let snapshot = parse_frame_graph_snapshot(&input.to_string())
+        .unwrap()
+        .snapshot;
+    assert_eq!(snapshot.capture.frame_index, 1);
+    assert_eq!(snapshot.extensions["example.numbers"], payload);
+    for encoded in [
+        to_json(&snapshot).unwrap(),
+        to_json_pretty(&snapshot).unwrap(),
+    ] {
+        let wire: Value = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(wire["extensions"]["example.numbers"], payload);
+    }
+}
+
 fn normalize_integral_json_numbers(value: &mut Value) {
     match value {
         Value::Array(values) => values.iter_mut().for_each(normalize_integral_json_numbers),

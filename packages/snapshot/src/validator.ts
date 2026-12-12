@@ -5,8 +5,11 @@ import {
 } from './format.ts';
 import type {
 	FrameGraphSnapshot,
+	FrameGraphSnapshotAccess,
 	FrameGraphSnapshotAccessKind,
 	FrameGraphSnapshotIssue,
+	FrameGraphSnapshotResourceRange,
+	FrameGraphSnapshotTextureRegion,
 } from './types.ts';
 
 type UnknownRecord = Record<string, unknown>;
@@ -791,6 +794,37 @@ function groupAncestorIntervals(
 	return { starts, ends };
 }
 
+// IDs may contain NUL. Length prefixes also avoid inherited array toJSON hooks.
+function tupleKey(...parts: string[]): string {
+	return parts.map((part) => `${part.length}:${part}`).join('');
+}
+
+function textureRegionsOverlap(a: FrameGraphSnapshotTextureRegion, b: FrameGraphSnapshotTextureRegion): boolean {
+	if (a.baseMipLevel >= b.baseMipLevel + b.mipLevelCount || b.baseMipLevel >= a.baseMipLevel + a.mipLevelCount) return false;
+	// Unknown aspect tokens are opaque. Only reject known disjoint pairs.
+	if ((a.aspect === 'depth-only' && b.aspect === 'stencil-only')
+		|| (a.aspect === 'stencil-only' && b.aspect === 'depth-only')) return false;
+	if (a.baseArrayLayer !== undefined && b.baseArrayLayer !== undefined) {
+		return a.baseArrayLayer < b.baseArrayLayer + b.arrayLayerCount! && b.baseArrayLayer < a.baseArrayLayer + a.arrayLayerCount!;
+	}
+	return a.baseDepthSlice !== undefined && b.baseDepthSlice !== undefined
+		&& a.baseDepthSlice < b.baseDepthSlice + b.depthSliceCount! && b.baseDepthSlice < a.baseDepthSlice + a.depthSliceCount!;
+}
+
+// Check necessary conditions only. A migration may lack regions, and the
+// compiler remains responsible for full final-writer and coverage analysis.
+function writeMayContribute(write: FrameGraphSnapshotAccess, range?: FrameGraphSnapshotResourceRange): boolean {
+	if (write.bufferRange?.size === 0) return false;
+	if (range?.kind === 'buffer' && write.bufferRange) {
+		const { offset, size } = write.bufferRange;
+		return offset < range.offset + range.size && (size === undefined || range.offset < offset + size);
+	}
+	if (range?.kind === 'texture' && write.textureRegion) {
+		return range.regions.some((region) => textureRegionsOverlap(write.textureRegion!, region));
+	}
+	return true;
+}
+
 function validateReferences(snapshot: FrameGraphSnapshot, issues: Issues): void {
 	const unavailable = new Set(snapshot.capture.migration?.unavailableFacts ?? []);
 	const ids = new Map<string, string>();
@@ -873,8 +907,15 @@ function validateReferences(snapshot: FrameGraphSnapshot, issues: Issues): void 
 		if (!resource) missing(`/graph/textureViews/${index}/resourceId`, 'resource', view.resourceId, issues);
 		else if (resource.kind !== 'texture') issues.push(issue('reference-kind', `/graph/textureViews/${index}/resourceId`, 'Texture view must reference a texture resource.'));
 	}
+	const valueWrites = new Map<string, FrameGraphSnapshotAccess[]>();
 	for (let index = 0; index < snapshot.graph.accesses.length; index++) {
 		const access = snapshot.graph.accesses[index];
+		if (access.mode === 'write' && access.producesValue) {
+			const key = tupleKey(access.resourceId, access.nodeId);
+			const writes = valueWrites.get(key) ?? [];
+			writes.push(access);
+			valueWrites.set(key, writes);
+		}
 		const node = nodeById.get(access.nodeId);
 		const resource = resourceById.get(access.resourceId);
 		if (!node) missing(`/graph/accesses/${index}/nodeId`, 'node', access.nodeId, issues);
@@ -909,7 +950,7 @@ function validateReferences(snapshot: FrameGraphSnapshot, issues: Issues): void 
 		if (fromOrder !== undefined && toOrder !== undefined && fromOrder >= toOrder) {
 			issues.push(issue('invalid-dependency-order', `/graph/dependencies/${index}/toNodeId`, 'Dependency edges must point from an earlier retained node to a later retained node.'));
 		}
-		const key = `${dependency.fromNodeId}\u0000${dependency.toNodeId}\u0000${dependency.resourceId}\u0000${dependency.kind}`;
+		const key = tupleKey(dependency.fromNodeId, dependency.toNodeId, dependency.resourceId, dependency.kind);
 		if (dependencies.has(key)) issues.push(issue('duplicate-dependency', `/graph/dependencies/${index}`, 'Duplicate dependency tuple.'));
 		dependencies.add(key);
 	}
@@ -926,6 +967,7 @@ function validateReferences(snapshot: FrameGraphSnapshot, issues: Issues): void 
 			if (root[fact] === undefined && !unavailable.has(`graph.roots.${fact}`)) issues.push(issue('missing-root-fact', `${path}/${fact}`, `Root ${fact} requires explicit Legacy unavailability when absent.`));
 		}
 		const resource = resourceById.get(root.resourceId);
+		const issuesBeforeRange = issues.length;
 		if (root.range && resource) {
 			if (root.range.kind !== resource.kind) issues.push(issue('invalid-root-range', `${path}/range`, 'Root range and resource kinds must match.'));
 			if (root.range.kind === 'buffer' && resource.kind === 'buffer' && resource.descriptor && root.range.offset + root.range.size > resource.descriptor.size) issues.push(issue('invalid-root-range', `${path}/range`, 'Root range exceeds buffer size.'));
@@ -941,11 +983,18 @@ function validateReferences(snapshot: FrameGraphSnapshot, issues: Issues): void 
 			}
 		}
 		if (root.resolution) {
+			const checkWrites = resource && issues.length === issuesBeforeRange;
 			let previous = -1;
-			for (const id of root.resolution.producerNodeIds) {
+			for (const [producerIndex, id] of root.resolution.producerNodeIds.entries()) {
 				const state = nodeById.get(id)?.compileState;
-				if (state?.status !== 'retained' || state.executionOrder <= previous) issues.push(issue('invalid-root-producer', `${path}/resolution/producerNodeIds`, 'Producers must be unique retained nodes in execution order.'));
-				if (state?.status === 'retained') previous = state.executionOrder;
+				if (state?.status !== 'retained' || state.executionOrder <= previous) {
+					issues.push(issue('invalid-root-producer', `${path}/resolution/producerNodeIds`, 'Producers must be unique retained nodes in execution order.'));
+					continue;
+				}
+				previous = state.executionOrder;
+				if (checkWrites && !valueWrites.get(tupleKey(root.resourceId, id))?.some((write) => writeMayContribute(write, root.range))) {
+					issues.push(issue('invalid-root-producer', `${path}/resolution/producerNodeIds/${producerIndex}`, 'Producer must have a value-producing write to the selected resource range.'));
+				}
 			}
 			if (!root.resolution.usesInitialContents && root.resolution.producerNodeIds.length === 0) issues.push(issue('invalid-root-resolution', `${path}/resolution`, 'Non-empty output must have a producer or initial contents.'));
 			if (root.resolution.usesInitialContents && resource?.initialContents !== 'defined') issues.push(issue('invalid-root-resolution', `${path}/resolution`, 'Initial contribution requires defined initial contents.'));
