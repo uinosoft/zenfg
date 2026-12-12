@@ -43,7 +43,10 @@ try {
     page.on('pageerror', (error) => console.error(error));
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     await page.waitForFunction(() => globalThis.__zenfgRuntimeGpuResult !== undefined, undefined, { timeout: 120_000 });
-    const result = await page.evaluate(() => globalThis.__zenfgRuntimeGpuResult);
+    const result = {
+        browserVersion: browser.version(),
+        ...await page.evaluate(() => globalThis.__zenfgRuntimeGpuResult),
+    };
     await writeFile(resolve(output, 'result.json'), JSON.stringify(result, null, 2));
     console.log(JSON.stringify(result, null, 2));
     if (!result.ok) process.exitCode = 1;

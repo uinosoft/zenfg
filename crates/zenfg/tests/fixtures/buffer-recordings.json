@@ -1,0 +1,72 @@
+[
+  {
+    "name": "overwrite then preserve adjacent bytes",
+    "size": 16, "initial": "undefined",
+    "nodes": [[["overwrite", 8, 8]], [["overwrite", 0, 8], ["preserve", 8, 8]]],
+    "output": [0, 16],
+    "expected": { "retained": [0, 1], "producers": [1], "initial": false }
+  },
+  {
+    "name": "preserve then overwrite adjacent bytes",
+    "size": 16, "initial": "undefined",
+    "nodes": [[["overwrite", 8, 8]], [["preserve", 8, 8], ["overwrite", 0, 8]]],
+    "output": [0, 16],
+    "expected": { "retained": [0, 1], "producers": [1], "initial": false }
+  },
+  {
+    "name": "empty write inside output never contributes",
+    "size": 16, "initial": "undefined",
+    "nodes": [[["overwrite", 0, 16]], [["overwrite", 8, 0]]],
+    "output": [0, 16],
+    "expected": { "retained": [0], "producers": [0], "initial": false }
+  },
+  {
+    "name": "empty read inside a write never consumes",
+    "size": 16, "initial": "undefined",
+    "nodes": [[["read", 8, 0], ["overwrite", 0, 16]]],
+    "output": [0, 16],
+    "expected": { "retained": [0], "producers": [0], "initial": false }
+  },
+  {
+    "name": "separate producers and imported gap",
+    "size": 16, "initial": "defined",
+    "nodes": [[["overwrite", 12, 4]], [["overwrite", 0, 4]]],
+    "output": [0, 16],
+    "expected": { "retained": [0, 1], "producers": [0, 1], "initial": true }
+  },
+  {
+    "name": "output only needs imported bytes",
+    "size": 16, "initial": "defined",
+    "nodes": [[["overwrite", 0, 8]]],
+    "output": [8, 8],
+    "expected": { "retained": [], "producers": [], "initial": true }
+  },
+  {
+    "name": "disjoint read retains its writer while older overwrite is culled",
+    "size": 16, "initial": "undefined",
+    "nodes": [[["overwrite", 0, 8]], [["overwrite", 0, 8]], [["read", 0, 8], ["overwrite", 8, 8]]],
+    "output": [8, 8],
+    "expected": { "retained": [1, 2], "producers": [2], "initial": false }
+  },
+  {
+    "name": "undefined read even when pass would be culled",
+    "size": 16, "initial": "undefined",
+    "nodes": [[["read", 0, 8]], [["overwrite", 0, 16]]],
+    "output": [0, 16],
+    "expected": { "error": "FG1001" }
+  },
+  {
+    "name": "undefined preserve",
+    "size": 16, "initial": "undefined",
+    "nodes": [[["overwrite", 0, 8], ["preserve", 8, 8]]],
+    "output": [0, 16],
+    "expected": { "error": "FG1002" }
+  },
+  {
+    "name": "gap in output",
+    "size": 16, "initial": "undefined",
+    "nodes": [[["overwrite", 0, 4]], [["overwrite", 8, 8]]],
+    "output": [0, 16],
+    "expected": { "error": "FG1004" }
+  }
+]
