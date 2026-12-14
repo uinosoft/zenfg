@@ -58,6 +58,10 @@
     ] },
     {"id":"identifier-whitespace-unicode","file":"valid/identifier-whitespace-unicode.json","input":"v1","category":"valid","schemaValid":true,"runtimeValid":true,"issues":[]},
     {"id":"dependency-nul-ids","file":"valid/dependency-nul-ids.json","input":"v1","category":"valid","schemaValid":true,"runtimeValid":true,"issues":[]},
+    {"id":"webgpu-0.3.0-partial-write","file":"valid/webgpu-0.3.0-partial-write.json","input":"v1","category":"valid","schemaValid":true,"runtimeValid":true,"issues":[]},
+    {"id":"webgpu-0.3.0-empty-write","file":"invalid/webgpu-0.3.0-empty-write.json","input":"v1","category":"semantic-invalid","schemaValid":true,"runtimeValid":false,"issues":[
+      {"code":"invalid-root-producer","path":"/graph/roots/0/resolution/producerNodeIds/0","message":"Producer must have a value-producing write to the selected resource range."}
+    ]},
     {"id":"root-producer-access","file":"invalid/root-producer-access.json","input":"v1","category":"semantic-invalid","schemaValid":true,"runtimeValid":false,"issues":[
       {"code":"invalid-root-producer","path":"/graph/roots/0/resolution/producerNodeIds/0","message":"Producer must have a value-producing write to the selected resource range."},
       {"code":"invalid-root-producer","path":"/graph/roots/1/resolution/producerNodeIds/0","message":"Producer must have a value-producing write to the selected resource range."},
