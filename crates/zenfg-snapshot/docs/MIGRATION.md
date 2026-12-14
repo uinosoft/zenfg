@@ -10,6 +10,18 @@
 Package API versions and Snapshot wire versions are independent. The historical
 changes below apply to the named releases, not to every current integration.
 
+## Output validation in zenfg-snapshot 0.1.2
+
+The reader checks recorded writes against the output range and reports
+`invalid-root-producer` for impossible claims. For example, WebGPU 0.3.0 could
+list a zero-byte clear as a producer. Keep affected files and recapture with
+WebGPU 0.3.1 when possible. Snapshot 1.2 remains the wire format.
+
+If you pin dependencies, use `zenfg-snapshot` 0.1.2 with the `snapshot` feature
+of `zenfg` 0.3.1. The minimum `serde_json` version is 1.0.157. The Rust codec
+preserves integer values in extensions without converting them through
+floating point. Check the numeric limits of other readers separately.
+
 ## Snapshot 1.2 and package 0.1.1
 
 Snapshot 1.2 remains canonical. Package 0.1.1 fixes ancestry validation without

@@ -9,8 +9,8 @@
 
 <!-- generated:badges:start -->
 [![zenfg-snapshot published version](https://img.shields.io/crates/v/zenfg-snapshot?include_prereleases)](https://crates.io/crates/zenfg-snapshot)
-[![docs.rs](https://img.shields.io/docsrs/zenfg-snapshot/0.1.1)](https://docs.rs/zenfg-snapshot/0.1.1/)
-[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/uinosoft/zenfg/blob/cargo/zenfg-snapshot/v0.1.1/LICENSE)
+[![docs.rs](https://img.shields.io/docsrs/zenfg-snapshot/0.1.2)](https://docs.rs/zenfg-snapshot/0.1.2/)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/uinosoft/zenfg/blob/cargo/zenfg-snapshot/v0.1.2/LICENSE)
 <!-- generated:badges:end -->
 
 `zenfg-snapshot` provides portable, wgpu-independent Snapshot 1.2 wire types,
@@ -30,7 +30,7 @@ only. Existing Legacy provenance and extensions are preserved.
 
 <!-- generated:installation:start -->
 ```sh
-cargo add zenfg-snapshot@=0.1.1
+cargo add zenfg-snapshot@=0.1.2
 ```
 <!-- generated:installation:end -->
 
@@ -150,12 +150,12 @@ normative `@zenfg/snapshot` conformance corpus.
 ## Documentation and versions
 
 <!-- generated:documentation:start -->
-The package manifest declares **zenfg-snapshot 0.1.1**. Registry badges show the current published channel, not your installed version.
+The package manifest declares **zenfg-snapshot 0.1.2**. Registry badges show the current published channel, not your installed version.
 
 - Exact installed APIs: read the included `src/`, or run `cargo doc --open` in your consuming project.
 - [Online guide (development branch)](https://uinosoft.github.io/zenfg/docs/packages/zenfg-snapshot.html). The site may describe changes newer than this package.
-- [Rust API for this version](https://docs.rs/zenfg-snapshot/0.1.1/).
-- [Source and documentation for this release](https://github.com/uinosoft/zenfg/tree/cargo/zenfg-snapshot/v0.1.1/crates/zenfg-snapshot).
+- [Rust API for this version](https://docs.rs/zenfg-snapshot/0.1.2/).
+- [Source and documentation for this release](https://github.com/uinosoft/zenfg/tree/cargo/zenfg-snapshot/v0.1.2/crates/zenfg-snapshot).
 - Usage contracts are maintained in this package; follow its local guides. Historical source links describe the named release, which may precede current development changes.
 - [Package upgrade notes][zenfg-snapshot-migration].
 - [Plain Markdown documentation index (development branch)](https://uinosoft.github.io/zenfg/docs/llms.txt).

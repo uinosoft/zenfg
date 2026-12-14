@@ -1,4 +1,4 @@
-<!-- translation: {"version":1,"source":"packages/webgpu/docs/MIGRATION.md","sourceHash":"eeb670a26da0f1466b76a254164318a7740190a2d33e4f8136a62ce013150911","state":"ready"} -->
+<!-- translation: {"version":1,"source":"packages/webgpu/docs/MIGRATION.md","sourceHash":"3a1e6c562b31c637b8ffe055d639058bbe720c8ab87a32d2540195f959c871c8","state":"ready"} -->
 
 <a id="zenfgwebgpu-upgrade-notes"></a>
 
@@ -12,6 +12,14 @@
 <!-- generated:language:end -->
 
 包 API 版本与 Snapshot 线格式版本彼此独立。以下历史变更适用于所列版本，并不代表每种当前集成都需要调整。
+
+<a id="webgpu-031-handles-and-output-producers"></a>
+
+## WebGPU 0.3.1 的句柄与输出来源
+
+运行时会冻结返回的缓冲区、纹理和纹理视图句柄。向图传回句柄时请使用原始对象。如果应用曾在句柄上附加数据，请改用以句柄为键的 `WeakMap`。在通道回调内调用 `unwrap`。回调返回后，即使保存了 `unwrap`，也无法再用它解析资源。
+
+清零 0 字节的操作不再计入输出来源。WebGPU 0.3.0 即使没有写入任何字节，也可能把该操作列入 `producerNodeIds`。如果读取器因此报告 `invalid-root-producer`，请保留原件，并用 0.3.1 重新捕获这一帧。Snapshot 格式仍为 1.2。
 
 <a id="webgpu-errors-and-logical-handles"></a>
 

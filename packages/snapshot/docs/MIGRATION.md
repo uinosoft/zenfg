@@ -10,6 +10,17 @@
 Package API versions and Snapshot wire versions are independent. The historical
 changes below apply to the named releases, not to every current integration.
 
+## Output validation in @zenfg/snapshot 0.1.3
+
+Snapshot 1.2 still requires each output producer to contribute a value to the
+selected range. The reader now reports `invalid-root-producer` when the recorded
+accesses rule that out. A zero-byte write cannot contribute. A partial write
+can contribute alongside defined initial contents.
+
+For affected WebGPU 0.3.0 captures, keep the original and recapture with 0.3.1.
+If you cannot replay the frame, retain the old reader for inspection. Do not
+edit the producer list or change the format version to bypass validation.
+
 ## Snapshot 1.2 and package 0.1.1
 
 Snapshot 1.2 remains canonical. Package 0.1.1 fixes ancestry validation without

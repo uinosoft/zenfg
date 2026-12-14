@@ -10,6 +10,15 @@
 Package API versions and Snapshot wire versions are independent. The historical
 changes below apply to the named releases, not to every current integration.
 
+## Importing captures in Inspector 0.3.1
+
+Inspector uses `@zenfg/snapshot` 0.1.3. A failed import leaves the current
+capture in place. If the error points to `producerNodeIds`, check whether the
+listed pass wrote any part of the output. For example, WebGPU 0.3.0 could list
+a zero-byte clear. Save the original file and recapture with WebGPU 0.3.1.
+If replay is impossible, keep the original reader with the file for inspection.
+Changing the Snapshot version cannot correct the recorded write.
+
 ## Inspector initial graph visibility
 
 Resource declaration nodes are hidden initially in the Graph view. To retain

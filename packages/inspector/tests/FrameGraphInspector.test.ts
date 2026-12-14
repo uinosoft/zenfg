@@ -594,6 +594,29 @@ test('rejects semantic-invalid and over-depth Snapshots atomically and reports t
 	testWindow.close();
 });
 
+test('imports a WebGPU 0.3.0 partial clear and keeps it when an empty clear claims the output', async () => {
+	const testWindow = installDom();
+	const panel = new FrameGraphInspector();
+	const capture = (path: string) => new testWindow.File(
+		[JSON.stringify(readWorkspaceJson(`packages/snapshot/conformance/${path}.json`))],
+		'capture.fgsnapshot.json',
+	) as unknown as File;
+
+	await panel.importSnapshot(capture('valid/webgpu-0.3.0-partial-write'));
+	const current = panel.getSnapshot();
+	assert.ok(current);
+	assert.deepEqual(current.graph.roots[0]?.resolution?.producerNodeIds, ['node:1']);
+
+	await panel.importSnapshot(capture('invalid/webgpu-0.3.0-empty-write'));
+	assert.equal(panel.getSnapshot(), current);
+	const status = panel.dom.querySelector<HTMLElement>('.zenfg-inspector-command-status');
+	assert.equal(status?.dataset.tone, 'error');
+	assert.match(status?.textContent ?? '', /\/graph\/roots\/0\/resolution\/producerNodeIds\/0/);
+
+	panel.destroy();
+	testWindow.close();
+});
+
 test('keeps the current Snapshot and view state for invalid, oversized, and stale imports', async () => {
 	const testWindow = installDom();
 	const panel = new FrameGraphInspector({ maxImportBytes: 16 });

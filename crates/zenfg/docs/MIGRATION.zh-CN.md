@@ -1,4 +1,4 @@
-<!-- translation: {"version":1,"source":"crates/zenfg/docs/MIGRATION.md","sourceHash":"6fb75dc5baa139beefaaecd3d341cb4d35add0a7040884f55355940846d5c1bc","state":"ready"} -->
+<!-- translation: {"version":1,"source":"crates/zenfg/docs/MIGRATION.md","sourceHash":"346bfee2aaf5dc43145980fe181805ed48fea23940b8973c04a42cec706c3864","state":"ready"} -->
 
 <!-- generated:language:start -->
 [English][documentation-en] | **简体中文**
@@ -12,6 +12,14 @@
 # zenfg 升级说明
 
 各包 API 版本与 Snapshot 线协议版本相互独立。下文所述历史变更适用于列出的版本，不代表所有当前集成方式。
+
+<a id="copy-passes-in-zenfg-031"></a>
+
+## zenfg 0.3.1 的复制通道
+
+每条复制命令都会自行记录源和目标访问。例如，`PassBuilder::copy_buffer_to_buffer` 已经声明了两个范围，请移除为同一次复制额外添加的 `buffer_copy_src` 和 `buffer_copy_dst` 声明。纹理复制也遵循这一规则。如果保留下来的复制通道同时包含复制命令和与命令不匹配的访问声明，执行时会在首次提交前返回 `FG1106`。仅用于规划的图仍可手写访问声明。
+
+启用 `snapshot` 特性时，此版本精确依赖 `zenfg-snapshot` 0.1.2。如果应用也直接锁定了该依赖，请同步更新到相同版本。
 
 <a id="rust-compilation-report-json"></a>
 
