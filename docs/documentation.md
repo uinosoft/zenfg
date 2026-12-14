@@ -128,8 +128,10 @@ The website removes the top badge block and uses its own navigation and version 
 The [workspace overrides](../pnpm-workspace.yaml) keep VitePress 1.6.4 on a
 patched Vite 6 release. The project site uses the Vite 8 dependency in the
 root manifest. TypeDoc 0.28.20 requests minimatch 10, so its override selects
-minimatch 11 for the glob fixes. When updating TypeDoc, check whether its
-declared range allows a patched version and remove the override if it does.
+minimatch 11 for the glob fixes. The [TypeDoc patch](../patches/typedoc@0.28.20.patch)
+uses the public partial matching API for directory traversal because minimatch 11
+removed `matchOne`. Remove the patch and override together once TypeDoc supports
+a fixed minimatch release.
 Verify both overrides with `pnpm run build:site` and `pnpm run docs:test:browser`.
 
 Project navigation connects the homepage, Inspector, Examples and docs; the documentation sidebar navigates technical content. The brand always links to the project homepage. Cross-application links use native same-tab navigation. Keep documentation customization within public VitePress configuration and slots.
