@@ -1,4 +1,4 @@
-<!-- translation: {"version":1,"source":"packages/inspector/docs/MIGRATION.md","sourceHash":"e549be64650d3a3a25840d975ae08898b80f0e97fa4152b38750d69172345392","state":"ready"} -->
+<!-- translation: {"version":1,"source":"packages/inspector/docs/MIGRATION.md","sourceHash":"68ec9577ab6a70c4c3cee3e7b3d7de9e7dc95e61db2b38a4c288395ed41d6085","state":"ready"} -->
 
 <!-- generated:language:start -->
 [English][documentation-en] | **简体中文**
@@ -12,6 +12,12 @@
 # @zenfg/inspector 升级说明
 
 各包 API 版本与 Snapshot 线协议版本相互独立。下文所述历史变更适用于列出的版本，不代表所有当前集成方式。
+
+<a id="importing-captures-in-inspector-031"></a>
+
+## 在 Inspector 0.3.1 中导入捕获文件
+
+Inspector 使用 `@zenfg/snapshot` 0.1.3。导入失败时，当前捕获会保留。如果错误指向 `producerNodeIds`，请核实所列通道是否写入了输出范围内的任何数据。例如，WebGPU 0.3.0 可能把清零 0 字节的操作列为输出来源。请保留原文件，并用 WebGPU 0.3.1 重新捕获。如果无法回放，请同时保留原读取器以供查阅。修改 Snapshot 版本号无法纠正记录中的写入信息。
 
 <a id="inspector-initial-graph-visibility"></a>
 

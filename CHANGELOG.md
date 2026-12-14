@@ -12,6 +12,25 @@ packages use independent versions; component tags identify each release.
 
 ## Unreleased
 
+## Runtime and Inspector 0.3.1, npm Snapshot 0.1.3, Rust Snapshot 0.1.2 - 2026-12-14
+
+| Package | Version | What changed |
+| --- | --- | --- |
+| [`@zenfg/webgpu`](packages/webgpu/docs/MIGRATION.md) | 0.3.1 | Resolve reads against values from before the node, track 3D depth per mip and freeze logical handles. |
+| [`@zenfg/inspector`](packages/inspector/docs/MIGRATION.md) | 0.3.1 | Aggregate nested debug groups once and build paths and search indexes on demand. |
+| [`zenfg`](crates/zenfg/docs/MIGRATION.md) | 0.3.1 | Check copy commands before submission, limit dependency tracking to the requested report and export 3D copy ranges per mip. |
+| [`@zenfg/snapshot`](packages/snapshot/docs/MIGRATION.md) | 0.1.3 | Validate output producers against writes and distinguish dependency IDs containing NUL. |
+| [`zenfg-snapshot`](crates/zenfg-snapshot/docs/MIGRATION.md) | 0.1.2 | Apply the same producer checks, preserve extension integers and require `serde_json` 1.0.157 or later. |
+
+WebGPU and Inspector both pin `@zenfg/snapshot` 0.1.3. The Rust runtime pins
+`zenfg-snapshot` 0.1.2 when the `snapshot` feature is enabled.
+
+The wire format stays at Snapshot 1.2. Both readers now reject a zero-byte
+write listed as an output producer. If a WebGPU 0.3.0 capture fails with
+`invalid-root-producer` for this reason, keep the original and recapture with
+0.3.1. Move application data on WebGPU handles into a `WeakMap`. In executable
+Rust copy passes, remove redundant access declarations to avoid `FG1106`.
+
 ## Runtime and Inspector 0.3.0, npm Snapshot 0.1.2 - 2026-11-27
 
 | Package | Version |

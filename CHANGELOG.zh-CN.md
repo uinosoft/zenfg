@@ -1,4 +1,4 @@
-<!-- translation: {"version":1,"source":"CHANGELOG.md","sourceHash":"1085ba4794f60a0840f9f4a74aadd65daf2874c5207e605c559cad3dc3d47b17","state":"ready"} -->
+<!-- translation: {"version":1,"source":"CHANGELOG.md","sourceHash":"97b269b9732c9d7143ce4b51b334183e2e7ae96eeaffefa8fa76bca6b77240b8","state":"ready"} -->
 
 <a id="changelog"></a>
 
@@ -16,6 +16,22 @@
 <a id="unreleased"></a>
 
 ## 未发布
+
+<a id="runtime-and-inspector-031-npm-snapshot-013-rust-snapshot-012---2026-12-14"></a>
+
+## 运行时与 Inspector 0.3.1、npm Snapshot 0.1.3、Rust Snapshot 0.1.2 - 2026-12-14
+
+| 包 | 版本 | 变更 |
+| --- | --- | --- |
+| [`@zenfg/webgpu`](packages/webgpu/docs/MIGRATION.zh-CN.md) | 0.3.1 | 读取节点开始前的值，按 mip 级别跟踪 3D 纹理深度，并冻结逻辑句柄。 |
+| [`@zenfg/inspector`](packages/inspector/docs/MIGRATION.zh-CN.md) | 0.3.1 | 一次汇总嵌套调试组，按需构建路径和搜索索引。 |
+| [`zenfg`](crates/zenfg/docs/MIGRATION.zh-CN.md) | 0.3.1 | 提交前检查复制命令，按所需报告级别跟踪依赖，并按 mip 级别导出 3D 复制范围。 |
+| [`@zenfg/snapshot`](packages/snapshot/docs/MIGRATION.zh-CN.md) | 0.1.3 | 对照写入记录校验输出来源，区分包含 NUL 的依赖标识符。 |
+| [`zenfg-snapshot`](crates/zenfg-snapshot/docs/MIGRATION.zh-CN.md) | 0.1.2 | 执行相同的输出来源校验，保留扩展中的整数，要求 `serde_json` 1.0.157 或更高版本。 |
+
+WebGPU 和 Inspector 均精确依赖 `@zenfg/snapshot` 0.1.3。Rust 运行时精确依赖 `zenfg-snapshot` 0.1.2，该依赖仅在启用 `snapshot` 特性时生效。
+
+线协议格式仍为 Snapshot 1.2。两端读取器现在都会拒绝将零字节写入列为输出来源的记录。若 WebGPU 0.3.0 的捕获因此触发 `invalid-root-producer`，请保留原件并用 0.3.1 重新捕获。将附加在 WebGPU 句柄上的应用数据移到 `WeakMap` 中。在可执行的 Rust 复制通道中移除多余的访问声明，以免触发 `FG1106`。
 
 <a id="runtime-and-inspector-030-npm-snapshot-012---2026-11-27"></a>
 

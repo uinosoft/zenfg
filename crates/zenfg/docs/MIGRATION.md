@@ -10,6 +10,18 @@
 Package API versions and Snapshot wire versions are independent. The historical
 changes below apply to the named releases, not to every current integration.
 
+## Copy passes in zenfg 0.3.1
+
+Each copy command records its own source and destination accesses. For example,
+`PassBuilder::copy_buffer_to_buffer` already declares both ranges. Remove extra
+`buffer_copy_src` and `buffer_copy_dst` declarations for that copy. Apply the
+same rule to texture copies. When a retained copy pass combines commands with
+unmatched accesses, execution returns `FG1106` before the first submission.
+Graphs used only for planning can still declare accesses by hand.
+
+With the `snapshot` feature, this release requires `zenfg-snapshot` exactly
+0.1.2. Update any direct pin to the same version.
+
 ## Rust compilation report JSON
 
 The `serde` representation of Rust compilation reports now preserves producer

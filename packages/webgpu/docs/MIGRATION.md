@@ -10,6 +10,18 @@
 Package API versions and Snapshot wire versions are independent. The historical
 changes below apply to the named releases, not to every current integration.
 
+## WebGPU 0.3.1 handles and output producers
+
+The runtime freezes the buffer, texture and texture view handles it returns.
+Pass the original handle back to the graph. If you attached application data
+to handles, move it into a `WeakMap` keyed by the handle. Call `unwrap` inside
+the pass callback. A saved `unwrap` stops working when that callback returns.
+
+A zero-byte clear can no longer claim an output. WebGPU 0.3.0 could list that
+clear in `producerNodeIds` even though it wrote no bytes. If a reader reports
+`invalid-root-producer` for such a capture, keep the original and capture the
+frame again with 0.3.1. The Snapshot format remains 1.2.
+
 ## WebGPU errors and logical handles
 
 `FrameGraphError` existed in 0.1.0. Version 0.2.0 extends its coverage to more
