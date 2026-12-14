@@ -11,7 +11,12 @@ linkWorkspacePackages: false
 injectWorkspacePackages: false
 
 overrides:
-  'vitepress>vite': 6.4.3
+  'vitepress>vite': 6.4.6
+  # Keep this override and the partial-match patch below in sync.
+  'typedoc@0.28.20>minimatch': 11.0.13
+
+patchedDependencies:
+  typedoc@0.28.20: patches/typedoc@0.28.20.patch
 
 tasks:
   build:
