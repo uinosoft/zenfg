@@ -180,7 +180,7 @@ importers:
         specifier: ^0.1.69
         version: 0.1.72
       '@zenfg/snapshot':
-        specifier: workspace:0.1.2
+        specifier: workspace:0.1.3
         version: link:packages/snapshot
       esbuild:
         specifier: ^0.28.0
@@ -255,13 +255,13 @@ importers:
         specifier: 0.12.0
         version: 0.12.0(typegpu@0.12.5)
       '@zenfg/inspector':
-        specifier: workspace:0.3.0
+        specifier: workspace:0.3.1
         version: link:../../packages/inspector
       '@zenfg/snapshot':
-        specifier: workspace:0.1.2
+        specifier: workspace:0.1.3
         version: link:../../packages/snapshot
       '@zenfg/webgpu':
-        specifier: workspace:0.3.0
+        specifier: workspace:0.3.1
         version: link:../../packages/webgpu
       lucide:
         specifier: ^1.44.0
@@ -295,7 +295,7 @@ importers:
   packages/inspector:
     dependencies:
       '@zenfg/snapshot':
-        specifier: workspace:0.1.2
+        specifier: workspace:0.1.3
         version: link:../snapshot
       cytoscape:
         specifier: ^3.34.1
@@ -313,7 +313,7 @@ importers:
   packages/webgpu:
     dependencies:
       '@zenfg/snapshot':
-        specifier: workspace:0.1.2
+        specifier: workspace:0.1.3
         version: link:../snapshot
 
 packages:

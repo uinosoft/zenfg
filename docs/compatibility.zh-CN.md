@@ -14,11 +14,11 @@
 <!-- generated:compatibility:start -->
 | ZenFG 包 | 版本 | 运行环境／工具链 | Snapshot |
 | --- | --- | --- | --- |
-| `@zenfg/webgpu` | `0.3.0` | Native WebGPU; tooling Node >=24.0.0 <25 | produces 1.2 |
-| `@zenfg/snapshot` | `0.1.2` | ESM, ES2022 | reads Legacy V0, Legacy Candidate V1, 1.1 (migrated), 1.2 |
-| `@zenfg/inspector` | `0.3.0` | Modern DOM; no WebGPU dependency | reads through @zenfg/snapshot |
-| `zenfg` | `0.3.0` | Rust 1.98; wgpu 30.0.1 | produces 1.2 |
-| `zenfg-snapshot` | `0.1.1` | Rust 1.98; no wgpu | reads Legacy V0, Legacy Candidate V1, 1.1 (migrated), 1.2 |
+| `@zenfg/webgpu` | `0.3.1` | Native WebGPU; tooling Node >=24.0.0 <25 | produces 1.2 |
+| `@zenfg/snapshot` | `0.1.3` | ESM, ES2022 | reads Legacy V0, Legacy Candidate V1, 1.1 (migrated), 1.2 |
+| `@zenfg/inspector` | `0.3.1` | Modern DOM; no WebGPU dependency | reads through @zenfg/snapshot |
+| `zenfg` | `0.3.1` | Rust 1.98; wgpu 30.0.1 | produces 1.2 |
+| `zenfg-snapshot` | `0.1.2` | Rust 1.98; no wgpu | reads Legacy V0, Legacy Candidate V1, 1.1 (migrated), 1.2 |
 <!-- generated:compatibility:end -->
 
 各包的版本号不会同步递增。Snapshot 主版本或次版本发生变化时，读取方必须显式实现迁移；未知格式和版本都会被拒绝。

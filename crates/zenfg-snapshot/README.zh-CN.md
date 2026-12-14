@@ -11,8 +11,8 @@
 
 <!-- generated:badges:start -->
 [![zenfg-snapshot published version](https://img.shields.io/crates/v/zenfg-snapshot?include_prereleases)](https://crates.io/crates/zenfg-snapshot)
-[![docs.rs](https://img.shields.io/docsrs/zenfg-snapshot/0.1.1)](https://docs.rs/zenfg-snapshot/0.1.1/)
-[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/uinosoft/zenfg/blob/cargo/zenfg-snapshot/v0.1.1/LICENSE)
+[![docs.rs](https://img.shields.io/docsrs/zenfg-snapshot/0.1.2)](https://docs.rs/zenfg-snapshot/0.1.2/)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/uinosoft/zenfg/blob/cargo/zenfg-snapshot/v0.1.2/LICENSE)
 <!-- generated:badges:end -->
 
 `zenfg-snapshot` 提供可移植且独立于 wgpu 的 Snapshot 1.2 线协议类型、
@@ -33,7 +33,7 @@ Snapshot 1.1 输入会在迁移到 1.2 前先通过验证；其 CPU 计时
 
 <!-- generated:installation:start -->
 ```sh
-cargo add zenfg-snapshot@=0.1.1
+cargo add zenfg-snapshot@=0.1.2
 ```
 <!-- generated:installation:end -->
 
@@ -160,12 +160,12 @@ assert!(canonical_json.contains("zenfg.frame-graph-snapshot"));
 ## 文档与版本
 
 <!-- generated:documentation:start -->
-包清单声明 **zenfg-snapshot 0.1.1**. 注册表徽章显示当前发布渠道，并非已安装版本。
+包清单声明 **zenfg-snapshot 0.1.2**. 注册表徽章显示当前发布渠道，并非已安装版本。
 
 - 已安装版本的准确 API：阅读包内的 `src/`, 或运行 `cargo doc --open` （在使用该包的项目中）。
 - [在线指南（开发分支）](https://uinosoft.github.io/zenfg/docs/zh-CN/packages/zenfg-snapshot.html). 网站可能包含晚于此包版本的变更。
-- [此版本的 Rust API（英文）](https://docs.rs/zenfg-snapshot/0.1.1/).
-- [此发布版本的源码与文档](https://github.com/uinosoft/zenfg/tree/cargo/zenfg-snapshot/v0.1.1/crates/zenfg-snapshot).
+- [此版本的 Rust API（英文）](https://docs.rs/zenfg-snapshot/0.1.2/).
+- [此发布版本的源码与文档](https://github.com/uinosoft/zenfg/tree/cargo/zenfg-snapshot/v0.1.2/crates/zenfg-snapshot).
 - 使用约定由本包维护，请阅读包内指南。历史源码链接对应指定发布版本，可能早于当前开发分支。
 - [包升级说明][zenfg-snapshot-migration].
 - [纯 Markdown 文档索引（开发分支）](https://uinosoft.github.io/zenfg/docs/zh-CN/llms.txt).

@@ -12,7 +12,7 @@
 <!-- generated:badges:start -->
 [![@zenfg/webgpu published latest version](https://img.shields.io/npm/v/%40zenfg%2Fwebgpu/latest?label=npm)](https://www.npmjs.com/package/@zenfg/webgpu)
 [![API Docs (development)](https://img.shields.io/badge/API_docs-development-blue)](https://uinosoft.github.io/zenfg/docs/api/webgpu/)
-[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/uinosoft/zenfg/blob/npm/webgpu/v0.3.0/LICENSE)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/uinosoft/zenfg/blob/npm/webgpu/v0.3.1/LICENSE)
 <!-- generated:badges:end -->
 
 `@zenfg/webgpu` is a lightweight WebGPU FrameGraph for declaring and executing
@@ -24,7 +24,7 @@ textures and buffers.
 
 <!-- generated:installation:start -->
 ```sh
-npm install @zenfg/webgpu@0.3.0
+npm install @zenfg/webgpu@0.3.1
 ```
 <!-- generated:installation:end -->
 
@@ -124,12 +124,12 @@ Read the [complete Quick Start](./docs/README.md#quick-start) for imports, calle
 ## Documentation and versions
 
 <!-- generated:documentation:start -->
-The package manifest declares **@zenfg/webgpu 0.3.0**. Registry badges show the current published channel, not your installed version.
+The package manifest declares **@zenfg/webgpu 0.3.1**. Registry badges show the current published channel, not your installed version.
 
 - Exact installed APIs: follow `package.json` → `exports` → `dist/*.d.ts`; declaration maps point to the included `src/`. Only declared export paths are public.
 - [Online guide (development branch)](https://uinosoft.github.io/zenfg/docs/packages/webgpu.html). The site may describe changes newer than this package.
 - [TypeScript API (development branch)](https://uinosoft.github.io/zenfg/docs/api/webgpu/).
-- [Source and documentation for this release](https://github.com/uinosoft/zenfg/tree/npm/webgpu/v0.3.0/packages/webgpu).
+- [Source and documentation for this release](https://github.com/uinosoft/zenfg/tree/npm/webgpu/v0.3.1/packages/webgpu).
 - Usage contracts are maintained in this package; follow its local guides. Historical source links describe the named release, which may precede current development changes.
 - [Package upgrade notes](./docs/MIGRATION.md).
 - [Plain Markdown documentation index (development branch)](https://uinosoft.github.io/zenfg/docs/llms.txt).
