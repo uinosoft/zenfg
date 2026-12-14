@@ -53,17 +53,17 @@
     "esbuild": "^0.28.0",
     "github-slugger": "2.0.0",
     "happy-dom": "^20.11.2",
-    "markdown-it": "15.0.2",
+    "markdown-it": "15.0.3",
     "npm": "11.11.0",
     "playwright": "1.63.0",
-    "smol-toml": "1.8.0",
+    "smol-toml": "1.9.1",
     "typedoc": "0.28.20",
     "typedoc-plugin-markdown": "4.13.0",
     "typedoc-vitepress-theme": "1.1.4",
     "typegpu": "0.12.5",
     "typescript": "^6.0.3",
     "unplugin-typegpu": "0.12.3",
-    "vite": "^8.0.11",
+    "vite": "^8.2.6",
     "vitepress": "1.6.4"
   }
 }

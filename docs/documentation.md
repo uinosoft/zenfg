@@ -125,9 +125,12 @@ and license. Private apps, examples and maintenance guides need no badges.
 Registry badges are live channel indicators, not installed-version evidence.
 The website removes the top badge block and uses its own navigation and version panel.
 
-VitePress 1.6.4 uses a scoped Vite 6.4.3 override to receive the development-server
-security fixes while retaining the stable documentation framework. Build and browser
-checks cover this combination. The project site keeps its existing Vite version.
+The [workspace overrides](../pnpm-workspace.yaml) keep VitePress 1.6.4 on a
+patched Vite 6 release. The project site uses the Vite 8 dependency in the
+root manifest. TypeDoc 0.28.20 requests minimatch 10, so its override selects
+minimatch 11 for the glob fixes. When updating TypeDoc, check whether its
+declared range allows a patched version and remove the override if it does.
+Verify both overrides with `pnpm run build:site` and `pnpm run docs:test:browser`.
 
 Project navigation connects the homepage, Inspector, Examples and docs; the documentation sidebar navigates technical content. The brand always links to the project homepage. Cross-application links use native same-tab navigation. Keep documentation customization within public VitePress configuration and slots.
 
