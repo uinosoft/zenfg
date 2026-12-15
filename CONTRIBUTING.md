@@ -27,8 +27,8 @@ bootstrap and temporary consumer exceptions are described in
 [the release process](docs/release-process.md).
 
 See the [testing guide](docs/testing.md) for the local/CI/release test matrix,
-manual browser WebGPU acceptance commands, and the coverage boundaries of the
-TypeScript mock and Rust noop test layers.
+the optional `pnpm run test:gpu` command for native wgpu and browser WebGPU,
+and the coverage boundaries of the TypeScript mock and Rust noop test layers.
 
 ## Workspace dependencies and tool ownership
 

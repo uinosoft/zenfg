@@ -1,9 +1,9 @@
 # Testing Guide
 
 ZenFG uses deterministic unit and contract tests as its required test layer.
-Browser WebGPU and engine interop tests are separate acceptance tests because
-they require a usable browser adapter and may depend on a particular driver,
-browser channel, or external demo asset.
+Native GPU, browser WebGPU and engine interop acceptance tests run separately.
+They require a usable adapter and may depend on a particular driver, browser
+channel or external demo asset.
 
 ## Test layers
 
@@ -13,11 +13,12 @@ browser channel, or external demo asset.
 | Rust tests | CPU graph compilation, `wgpu::Device::noop()` execution and validation, pool, timing, UI contracts, and examples | Yes, through `cargo test --workspace --all-features` |
 | Cross-language conformance | TypeScript/Rust Snapshot producers, validators, and golden projections | Yes |
 | Playwright docs browser test | Documentation routes, links, search, theme, layout, responsive behavior, and page errors | Yes; this is not a WebGPU test |
-| Browser WebGPU acceptance | Real `navigator.gpu`, browser resource creation, command submission, readback, device loss, and application rendering | No; run manually when relevant |
+| Native GPU acceptance | wgpu compute, copy, preflight, texture readback, pool reuse and optional timing on a physical GPU | Compiled, ignored by default. Run with `pnpm run test:gpu` |
+| Browser WebGPU acceptance | Real `navigator.gpu`, command submission, readback, repeated execution and optional timing | Run explicitly with `pnpm run test:gpu browser` |
 | GPU engine interop | Integration with Three.js, Babylon.js, PixiJS, PlayCanvas, and other real renderers | No; run manually for the changed integration |
 | Release consumer checks | Packed npm/Cargo artifacts and installed-package consumers | Yes in release preflight; registry verification runs in publish workflow |
 
-The Rust execution tests use wgpu's noop backend. This exercises the wgpu API
+The default Rust execution tests use wgpu's noop backend. This exercises the wgpu API
 and validation path without requiring a physical GPU or driver, but it does not
 test Vulkan/Metal/DX12 backend behavior, shader execution, or hardware readback.
 TypeScript package tests use mock WebGPU objects and likewise do not replace the
@@ -86,6 +87,44 @@ therefore establishes deterministic graph, API-validation, contract, packaging,
 and ordinary browser-page behavior, not compatibility with every native GPU
 driver.
 
+## Runtime GPU acceptance
+
+From the workspace root, run the default hardware targets or select one or more
+targets. The browser target builds WebGPU and its dependency before launching.
+Native-only runs use Cargo and do not launch a browser.
+
+```sh
+pnpm run test:gpu
+pnpm run test:gpu vulkan
+pnpm run test:gpu dx12 browser --require-timing
+```
+
+| Host | Default targets |
+| --- | --- |
+| Windows | `dx12`, `vulkan`, `browser` |
+| macOS | `metal`, `browser` |
+| Other | `vulkan`, `browser` |
+
+Each requested native backend must expose a discrete or integrated GPU. The
+[browser suite](../packages/webgpu/tests/gpu/README.md) requires a non-fallback
+adapter. A missing backend, failed readback or incomplete result fails the
+command. The runner continues with the remaining targets. Without timestamp
+queries the data checks still run and the timing check is marked skipped.
+`--require-timing` makes this skip fail the command.
+
+Inspect `.test-dist/gpu-acceptance/result.json` for adapter details, passed
+checks, skips and errors. Copy the file elsewhere before running `pnpm test`,
+which clears `.test-dist`. The browser exercises a single compiled plan twice.
+Rust records two frames on the same graph to check reuse of pooled resources.
+Both runs change the input to detect stale values after external submission.
+
+To isolate the [native suite](../crates/zenfg/tests/hardware/main.rs) with
+Cargo, set `ZENFG_GPU_BACKEND` to `dx12`, `vulkan` or `metal` and run
+`cargo test --locked -p zenfg --test hardware -- --ignored --nocapture`.
+It checks a logical clear, compute output and split copies, rejection of a
+mixed copy before submission, initialized row padding, the last depth slice
+of each 3D mip, and timing recovery after exceeding the query limit.
+
 ## Browser and WebGPU acceptance
 
 For site changes, build and serve the production-like pages in one terminal:
@@ -152,9 +191,9 @@ pnpm run release:assess
 ```
 
 Registry visibility, artifact integrity, provenance, and final publication are
-handled by the manually dispatched publish workflow. These checks do not run
-hardware WebGPU acceptance; run the relevant browser or renderer suite before
-release when GPU-facing behavior changed.
+handled by the manually dispatched publish workflow. Run the relevant
+`pnpm run test:gpu` targets and renderer suites separately before release
+when GPU-facing behavior changed.
 
 ## Validation scope
 

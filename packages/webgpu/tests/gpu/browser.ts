@@ -3,7 +3,9 @@ import { BufferAccess, FrameGraph, TextureAccess } from '@zenfg/webgpu';
 interface GpuAcceptanceResult {
 	readonly ok: boolean;
 	readonly passed: readonly string[];
-	readonly adapter?: Pick<GPUAdapterInfo, 'vendor' | 'architecture' | 'description' | 'isFallbackAdapter'>;
+	readonly skipped: readonly string[];
+	readonly adapter?: Pick<GPUAdapterInfo, 'vendor' | 'architecture' | 'description' | 'isFallbackAdapter'>
+		& { readonly timestampQuery: boolean };
 	readonly error?: string;
 }
 
@@ -77,6 +79,7 @@ async function checkVolumeReadback(graph: FrameGraph, device: GPUDevice, readbac
 
 async function run(): Promise<GpuAcceptanceResult> {
 	const passed: string[] = [];
+	const skipped: string[] = [];
 	const buffers: GPUBuffer[] = [];
 	let device: GPUDevice | undefined;
 	let adapterInfo: GpuAcceptanceResult['adapter'];
@@ -86,9 +89,10 @@ async function run(): Promise<GpuAcceptanceResult> {
 		const adapter = await navigator.gpu?.requestAdapter();
 		check(!!adapter, 'A WebGPU adapter is required.');
 		const { vendor, architecture, description, isFallbackAdapter } = adapter.info;
-		adapterInfo = { vendor, architecture, description, isFallbackAdapter };
-		check(adapter.features.has('timestamp-query'), 'timestamp-query is required to verify timing overflow.');
-		device = await adapter.requestDevice({ requiredFeatures: ['timestamp-query'] });
+		const timestampQuery = adapter.features.has('timestamp-query');
+		adapterInfo = { vendor, architecture, description, isFallbackAdapter, timestampQuery };
+		check(isFallbackAdapter === false, 'Hardware acceptance requires a non-fallback WebGPU adapter.');
+		device = await adapter.requestDevice({ requiredFeatures: timestampQuery ? ['timestamp-query'] : [] });
 		const errors: string[] = [];
 		device.addEventListener('uncapturederror', (event) => errors.push(event.error.message));
 		graph = new FrameGraph(device);
@@ -140,6 +144,11 @@ async function run(): Promise<GpuAcceptanceResult> {
 		await checkVolumeReadback(graph, device, staging(16));
 		await finishCase('3D mip readback across external submission and repeated execution');
 
+		if (!timestampQuery) {
+			skipped.push('timing overflow and recovery (timestamp-query unavailable)');
+			return { ok: true, passed, skipped, adapter: adapterInfo };
+		}
+
 		device.pushErrorScope('validation');
 		const nativeTiming = staging(4);
 		const timingFrame = graph.beginFrame();
@@ -156,9 +165,9 @@ async function run(): Promise<GpuAcceptanceResult> {
 		small.compute({ label: 'small', sideEffect: true });
 		check((await small.compile().executeWithTiming({ timing: 'gpu' }).gpu!).status === 'available', 'Small graph timing failed after overflow.');
 		await finishCase('timing overflow executes and permits subsequent timing');
-		return { ok: true, passed, adapter: adapterInfo };
+		return { ok: true, passed, skipped, adapter: adapterInfo };
 	} catch (error) {
-		return { ok: false, passed, adapter: adapterInfo, error: error instanceof Error ? error.stack ?? error.message : String(error) };
+		return { ok: false, passed, skipped, adapter: adapterInfo, error: error instanceof Error ? error.stack ?? error.message : String(error) };
 	} finally {
 		graph?.destroy();
 		for (const buffer of buffers) buffer.destroy();
