@@ -18,9 +18,15 @@ import { recordCoRendering } from '../../apps/site/examples/three-interop/src/gr
 const rows = [];
 const quick = Boolean(process.env.ZENFG_BENCH_QUICK);
 
+function sampleCounts(workload) {
+	if (quick) return [1, 3];
+	// Pool-only execution can change speed several hundred calls into a fresh process.
+	if (workload.scenario === 'pool') return [1500, 1000];
+	return workload.size >= 2000 ? [3, 20] : [100, 300];
+}
+
 function measure(workload, operation, prepare, run, preparationTiming = 'before-timer') {
-	const stress = workload.size >= 2000;
-	const [warmup, samples] = quick ? [1, 3] : stress ? [3, 20] : [100, 300];
+	const [warmup, samples] = sampleCounts(workload);
 	const micros = measureFrameGraphBenchmarkSamples({
 		prepare, run, preparationTiming, warmupCount: warmup, sampleCount: samples,
 		clock: { nowNanoseconds: process.hrtime.bigint },

@@ -52,20 +52,23 @@ For hardware checks see the [testing guide](../../docs/testing.md).
 ## Read the reports
 
 The default is five paired rounds. Each starts fresh processes and reverses
-which revision runs first on alternate rounds. Each ordinary case has 100
+which revision runs first on alternate rounds. Ordinary cases have 100
 warmups and 300 measurements per round. The three large stress cases use
-3 warmups and 20 measurements. `--quick` uses two rounds by default, with
-one warmup and three measurements per case. Use it only for smoke checks.
+3 warmups and 20 measurements. WebGPU pool cases use 1,500 warmups and
+1,000 measurements because execution can vary substantially in the first
+few hundred calls. `--quick` uses two rounds by default, with one warmup and
+three measurements per case. Use it only for smoke checks.
 
 Each run prints a new directory under `target/benchmark-reports/`.
 
 - `report.md` shows the median of the per-round nearest-rank P50 and P95
-  values in microseconds. Changes are candidate minus baseline. A positive
-  delta means slower. Relative change is unavailable for a zero baseline.
+  values in microseconds. Brackets show each side's range of round P50s.
+  Changes are candidate minus baseline. A positive delta means slower.
+  Relative change is unavailable for a zero baseline.
 - `results.json` contains the same comparisons plus environment, resolved
-  commits, sample counts, execution order, per-round percentiles, P50 ranges,
-  structure summaries and raw microsecond samples. A dirty working tree
-  cannot be reproduced from its recorded HEAD alone.
+  commits for the harness and both revisions, sample counts, execution order,
+  per-round percentiles, P50 ranges, structure summaries and raw microsecond
+  samples. A dirty working tree cannot be reproduced from its HEAD alone.
 
 The runner checks workload identities, sample counts and stable structures
 across rounds. WebGPU fingerprints an untimed full report. Rust checks the

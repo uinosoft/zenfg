@@ -116,13 +116,17 @@ function main() {
 		throw new Error(usage);
 	}
 	const baseline = revision(positionals[0]);
-	const candidate = revision(values.candidate);
+	const harness = revision();
+	const candidate = values.candidate === undefined ? harness : revision(values.candidate);
 	const environment = {
 		platform: process.platform, release: release(), arch: process.arch, cpu: cpus()[0]?.model,
 		node: process.version, v8: process.versions.v8,
 		...(suite === 'all' || suite === 'rust' ? { rustc: run('rustc', ['--version']).trim(), cargo: run('cargo', ['--version']).trim() } : {}),
 	};
-	const metadata = { protocol: 'zenfg-comparison/v1', started: new Date().toISOString(), suite, quick, baseline, candidate, environment };
+	const metadata = {
+		protocol: 'zenfg-comparison/v1', started: new Date().toISOString(),
+		suite, quick, harness, baseline, candidate, environment,
+	};
 	mkdirSync(reports, { recursive: true });
 	const scratch = mkdtempSync(join(reports, 'build-'));
 	try {

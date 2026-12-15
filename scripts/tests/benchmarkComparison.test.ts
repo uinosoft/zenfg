@@ -34,16 +34,19 @@ test('rounds alternate order, match by workload and retain the per-round nearest
 test('a zero baseline has an absolute delta only, and structural changes suppress both deltas', () => {
 	const row = sample([0]);
 	const changed = { ...sample([8]), structure: { retained: 11, culled: 2 } };
-	const [zero] = compareRounds([{ baseline: [row], candidate: [sample([2])] }]);
+	const sameShape = { baseline: [row], candidate: [sample([2])] };
+	const [zero] = compareRounds([sameShape, sameShape]);
 	assert.deepEqual(zero.change?.p50, { micros: 2, percent: null });
-	const diff = compareRounds([{ baseline: [row], candidate: [changed] }]);
+	const differentShape = { baseline: [row], candidate: [changed] };
+	const diff = compareRounds([differentShape, differentShape]);
 	assert.equal(diff[0].match, false);
 	assert.equal(diff[0].change, null);
 	const revision = { commit: 'abcdef', dirty: false, ref: 'HEAD' };
 	const markdown = renderMarkdown({
 		started: '2026-01-01', baseline: revision, candidate: revision, quick: true,
 		environment: { platform: 'linux', arch: 'x64', cpu: 'mock', node: 'v24' },
-	}, [zero, ...diff], 1);
+	}, [zero, ...diff], 2);
+	assert.match(markdown, /0\.00 \[0\.00–0\.00\] → 2\.00 \[2\.00–2\.00\]/);
 	assert.match(markdown, /2\.00 \(n\/a\)/);
 	assert.match(markdown, /\*\*changed\*\*/);
 	assert.match(markdown, /"retained":11/);

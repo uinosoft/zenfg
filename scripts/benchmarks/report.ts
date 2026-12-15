@@ -93,14 +93,23 @@ type Metadata = {
 
 export function renderMarkdown(metadata: Metadata, comparisons: ReturnType<typeof compareRounds>, count: number) {
 	const { started, environment: env, quick } = metadata;
-	const label = (r: Revision) => r.commit.slice(0, 12) + (r.ref === 'working tree' ? ' (working tree' + (r.dirty ? ', dirty)' : ')') : '');
+	function label(revision: Revision) {
+		const commit = revision.commit.slice(0, 12);
+		if (revision.ref !== 'working tree') return commit;
+		return commit + (revision.dirty ? ' (working tree, dirty)' : ' (working tree)');
+	}
 	const fixed = (n: number) => n.toFixed(2);
+	function p50(summary: ReturnType<typeof summarize>) {
+		const range = count > 1 ? ' [' + summary.p50Range.map(fixed).join('–') + ']' : '';
+		return fixed(summary.p50) + range;
+	}
 	const change = (d: ReturnType<typeof delta>) => fixed(d.micros) + (d.percent === null ? ' (n/a)' : ' (' + d.percent.toFixed(1) + '%)');
 	const lines = [
 		'# ZenFG CPU comparison', '',
 		`${label(metadata.baseline)} → ${label(metadata.candidate)} · ${started}`, '',
 		[`${env.platform} ${env.arch}`, env.cpu, 'Node ' + env.node, env.rustc].filter(Boolean).join(' · '), '',
 		`${count} alternating rounds. Median of per-round nearest-rank percentiles in µs. Positive changes mean slower.`,
+		...(count > 1 ? ['Brackets show the lowest and highest round P50. Repeat noisy comparisons before drawing conclusions.'] : []),
 		'Mock WebGPU and wgpu noop measure CPU costs only. Compare within a row.',
 		...(quick ? ['', '**Quick smoke run. Do not interpret changes as performance evidence.**'] : []), '',
 		'| Suite / scenario / size / mode / operation | Warmup + samples | P50 base → candidate | Δ P50 | P95 base → candidate | Δ P95 | Structure |',
@@ -108,9 +117,12 @@ export function renderMarkdown(metadata: Metadata, comparisons: ReturnType<typeo
 	];
 	const details = [];
 	for (const { key, warmup, samples, baseline: a, candidate: b, change: diff } of comparisons) {
-		const pair = (p: 'p50' | 'p95') => fixed(a[p]) + ' → ' + fixed(b[p]);
-		lines.push('| ' + [key, warmup + ' + ' + samples, pair('p50'), diff ? change(diff.p50) : '—',
-			pair('p95'), diff ? change(diff.p95) : '—', diff ? 'same' : '**changed**'].join(' | ') + ' |');
+		lines.push('| ' + [
+			key, warmup + ' + ' + samples,
+			p50(a) + ' → ' + p50(b), diff ? change(diff.p50) : '—',
+			fixed(a.p95) + ' → ' + fixed(b.p95), diff ? change(diff.p95) : '—',
+			diff ? 'same' : '**changed**',
+		].join(' | ') + ' |');
 		if (!diff) details.push('', '### ' + key, '', '- Baseline `' + JSON.stringify(a.structure) + '`',
 			'- Candidate `' + JSON.stringify(b.structure) + '`');
 	}
