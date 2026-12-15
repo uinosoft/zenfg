@@ -16,6 +16,7 @@
     "build:pages": "pnpm run build:site",
     "preview:pages": "pnpm run build:pages && pnpm --filter @zenfg/site-app run preview --base /zenfg/",
     "benchmark:webgpu": "pnpm --filter @zenfg/webgpu run benchmark:compile",
+    "benchmark:compare": "node scripts/benchmarks/compare.mjs",
     "cargo:package-check": "node ./scripts/check-cargo-packages.mjs",
     "cargo:release-check": "node ./scripts/check-cargo-release.mjs",
     "dev": "node scripts/docs/dev.mjs",
