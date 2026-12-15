@@ -25,6 +25,7 @@
     "typecheck:tests": "tsc --noEmit -p scripts/tsconfig.tests.json",
     "typecheck": "pnpm run typecheck:tests && pnpm run build:packages && pnpm run typecheck:examples && pnpm -r run typecheck",
     "test": "node ./scripts/run-tests.mjs",
+    "test:gpu": "node ./scripts/run-gpu-tests.mjs",
     "pack:check": "node ./scripts/check-packages.mjs",
     "docs:generate": "node scripts/docs/sync.mjs && node scripts/docs/skills.mjs",
     "docs:i18n:status": "node scripts/docs/i18n.mjs status",
