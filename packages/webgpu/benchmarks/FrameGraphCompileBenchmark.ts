@@ -103,7 +103,7 @@ function installCompileOnlyWebGpuConstants(): void {
 	}
 }
 
-function createBenchmarkDevice(): GPUDevice {
+export function createBenchmarkDevice(): GPUDevice {
 	const queue = { submit() {} };
 	return {
 		queue,
