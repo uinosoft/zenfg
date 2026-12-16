@@ -176,6 +176,16 @@ See each example's `tests/gpu/README.md` for browser, adapter, environment, and
 asset requirements. GPU tests are acceptance checks, not performance benchmarks
 or portable CI tests.
 
+## CPU performance comparisons
+
+Run `pnpm run benchmark:compare HEAD --quick` to check the current working
+tree against its last commit. Omit `--quick` for measurements or use
+`pnpm run benchmark:compare <baseline> --candidate <commit>` to test two
+trusted revisions. The [comparison guide](../scripts/benchmarks/README.md)
+describes the workloads, timing boundaries, structure checks and reports.
+Pull request CI checks workload contracts and statistics without gating on
+elapsed time. Use the GPU acceptance commands above for hardware correctness.
+
 ## Release verification
 
 The publish workflow reruns the required checks before preparing packages. To
