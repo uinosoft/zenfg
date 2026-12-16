@@ -1,3 +1,4 @@
+use wgpu::util::DeviceExt;
 use zenfg::{
     Buffer, BufferDesc, BufferRange, BufferTextureCopyLocation, CompileOptions, ExecutionOptions,
     Frame, FrameGraph, FrameGraphError, GpuTimingReport, GpuTimingUnavailableReason,
@@ -130,9 +131,9 @@ fn compute_copy(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<(), FrameG
         ctx.pass.dispatch_workgroups(1, 1, 1);
         Ok(())
     })?;
-    let mut copy = frame.copy_pass("copy halves");
-    copy.copy_buffer_to_buffer(src, 0, dst, 0, 32)?;
-    copy.copy_buffer_to_buffer(src, 32, dst, 32, 32)?;
+    let mut copy = frame.copy_commands("copy halves");
+    copy.copy_buffer_to_buffer(src, 0, dst, 0, 32)?
+        .copy_buffer_to_buffer(src, 32, dst, 32, 32)?;
     copy.finish()?;
     frame.compile(CompileOptions::default())?.execute(queue)?;
     let expected: Vec<_> = (100u32..116).flat_map(u32::to_le_bytes).collect();
@@ -179,38 +180,47 @@ fn source_texture(device: &wgpu::Device, desc: &TextureDesc) -> wgpu::Texture {
 
 fn row_padding(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<(), FrameGraphError> {
     let desc = TextureDesc::new_2d("rows", 1, 2, wgpu::TextureFormat::Rgba8Unorm);
-    let input = source_texture(device, &desc);
-    queue.write_texture(
-        input.as_image_copy(),
-        &[1, 2, 3, 4, 5, 6, 7, 8],
-        wgpu::TexelCopyBufferLayout {
-            bytes_per_row: Some(4),
-            ..Default::default()
-        },
-        desc.size,
-    );
+    let extent = desc.size;
+    let layout = wgpu::TexelCopyBufferLayout {
+        bytes_per_row: Some(256),
+        ..Default::default()
+    };
+    // The upload padding, readback sentinel and cleared bytes must all differ.
+    let mut rows = [0xff; 260];
+    rows[..4].copy_from_slice(&[1, 2, 3, 4]);
+    rows[256..].copy_from_slice(&[5, 6, 7, 8]);
+    let input = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("padded upload"),
+        contents: &rows,
+        usage: wgpu::BufferUsages::COPY_SRC,
+    });
     let output = staging(device, 260);
     let mut graph = FrameGraph::with_device(device);
     let mut frame = graph.begin_frame();
-    let src = frame.import_texture(desc, ImportTextureOptions::new(InitialContents::Defined))?;
-    frame.bind_imported_texture(src, &input)?;
+    let src = frame.import_buffer(
+        BufferDesc::new("upload", input.size()),
+        ImportBufferOptions::new(InitialContents::Defined),
+    )?;
+    frame.bind_imported_buffer(src, &input)?;
+    let texture = frame.create_texture(desc)?;
+    let mut upload = frame.copy_commands("upload rows");
+    upload.copy_buffer_to_texture(
+        BufferTextureCopyLocation::new(src, layout),
+        TextureCopyLocation::new(texture),
+        extent,
+    )?;
+    upload.finish()?;
     let dst = bind_output(&mut frame, &output, 260)?;
     frame.clear_buffer("initialize padding", dst, BufferRange::whole())?;
-    let mut copy = frame.copy_pass("copy rows");
+    let mut copy = frame.copy_commands("copy rows");
     copy.copy_texture_to_buffer(
-        TextureCopyLocation::new(src),
-        BufferTextureCopyLocation::new(
-            dst,
-            wgpu::TexelCopyBufferLayout {
-                bytes_per_row: Some(256),
-                ..Default::default()
-            },
-        ),
-        input.size(),
+        TextureCopyLocation::new(texture),
+        BufferTextureCopyLocation::new(dst, layout),
+        extent,
     )?;
     copy.finish()?;
     let compiled = frame.compile(CompileOptions::default())?;
-    assert_eq!(compiled.retained_node_count(), 2);
+    assert_eq!(compiled.retained_node_count(), 3);
     compiled.execute(queue)?;
     let bytes = read(device, &output);
     assert_eq!(&bytes[..4], &[1, 2, 3, 4]);
@@ -255,7 +265,7 @@ fn volume(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<(), FrameGraphEr
                 Default::default(),
                 wgpu::Extent3d::default(),
             );
-            let mut copy = frame.copy_pass("copy mip");
+            let mut copy = frame.copy_commands("copy mip");
             copy.copy_texture_to_texture(
                 TextureCopyLocation {
                     mip_level: level,
@@ -298,7 +308,7 @@ fn volume(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<(), FrameGraphEr
             ctx.queue.submit([encoder.finish()]);
             Ok(())
         })?;
-        let mut copy = frame.copy_pass("read samples");
+        let mut copy = frame.copy_commands("read samples");
         copy.copy_buffer_to_buffer(scratch, 0, dst, 0, 16)?;
         copy.finish()?;
         let compiled = frame.compile(CompileOptions::default())?;

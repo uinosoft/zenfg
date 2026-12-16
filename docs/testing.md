@@ -121,9 +121,11 @@ Both runs change the input to detect stale values after external submission.
 To isolate the [native suite](../crates/zenfg/tests/hardware/main.rs) with
 Cargo, set `ZENFG_GPU_BACKEND` to `dx12`, `vulkan` or `metal` and run
 `cargo test --locked -p zenfg --test hardware -- --ignored --nocapture`.
-It checks a logical clear, compute output and split copies, rejection of a
-mixed copy before submission, initialized row padding, the last depth slice
-of each 3D mip, and timing recovery after exceeding the query limit.
+It checks a logical clear, compute output and split copies, a buffer-to-texture
+round trip with initialized row padding, the last depth slice of each 3D mip,
+and timing recovery after exceeding the query limit. The four copy directions
+use `Frame::copy_commands`. A separate `Frame::copy_pass` case checks that a
+mixed declaration fails before submission.
 
 ## Browser and WebGPU acceptance
 

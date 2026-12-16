@@ -1126,7 +1126,7 @@ fn copy_preflight_accepts_recovered_and_empty_operations_and_writes_readback() {
     frame
         .clear_buffer("init", source, BufferRange::whole())
         .unwrap();
-    let mut copy = frame.copy_pass("recovered");
+    let mut copy = frame.copy_commands("recovered");
     copy.copy_buffer_to_buffer(source, 0, readback, 0, 8)
         .unwrap();
     assert!(matches!(
@@ -1252,13 +1252,13 @@ fn declarative_copy_directions_and_clear_encode() {
         height: 4,
         depth_or_array_layers: 1,
     };
-    let mut buffer_to_buffer = frame.copy_pass("buffer-to-buffer");
+    let mut buffer_to_buffer = frame.copy_commands("buffer-to-buffer");
     buffer_to_buffer
         .copy_buffer_to_buffer(source, 0, destination, 800, 4)
         .unwrap();
     buffer_to_buffer.finish().unwrap();
 
-    let mut buffer_to_texture = frame.copy_pass("buffer-to-texture");
+    let mut buffer_to_texture = frame.copy_commands("buffer-to-texture");
     buffer_to_texture
         .copy_buffer_to_texture(
             BufferTextureCopyLocation::new(source, layout),
@@ -1268,7 +1268,7 @@ fn declarative_copy_directions_and_clear_encode() {
         .unwrap();
     buffer_to_texture.finish().unwrap();
 
-    let mut texture_to_texture = frame.copy_pass("texture-to-texture");
+    let mut texture_to_texture = frame.copy_commands("texture-to-texture");
     texture_to_texture
         .copy_texture_to_texture(
             TextureCopyLocation::new(texture_a),
@@ -1278,7 +1278,7 @@ fn declarative_copy_directions_and_clear_encode() {
         .unwrap();
     texture_to_texture.finish().unwrap();
 
-    let mut texture_to_buffer = frame.copy_pass("texture-to-buffer");
+    let mut texture_to_buffer = frame.copy_commands("texture-to-buffer");
     texture_to_buffer
         .copy_texture_to_buffer(
             TextureCopyLocation::new(texture_b),
