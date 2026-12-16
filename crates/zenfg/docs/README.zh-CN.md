@@ -1,4 +1,4 @@
-<!-- translation: {"version":1,"source":"crates/zenfg/docs/README.md","sourceHash":"b3abfc19ea708cb9532bd545ed940c836cd08c3fe9f13b476a297c37c1257b04","state":"ready"} -->
+<!-- translation: {"version":1,"source":"crates/zenfg/docs/README.md","sourceHash":"b2f7f165b6fcb2646c2393551997c2fa16e8151eec441b810afb18ee7e309b7d","state":"ready"} -->
 
 <a id="zenfg-usage"></a>
 
@@ -96,7 +96,7 @@ runtime       recording         retained CPU plan        optional, one-shot
 - 保持录制和提交顺序。交错的功能可以使用 `atmosphere.environment`、`atmosphere.sky`、`atmosphere.air-haze` 和 `atmosphere.lens-flare` 等语义阶段标签；这些只是示例，并非必需名称。
 - Bloom 的重复通道适合使用外层 `bloom` 组，并可选用 `downsample`/`upsample` 阶段。通道应标注实际 mip/迭代编号，不要为每个 mip 单独嵌套一个组。对有意义的迭代可以编号。
 - 使用同步的 `with_debug_group()`，或成对调用 push/pop；编译前关闭所有组。每次 push/with 都会创建新组。返回的 `DebugGroupId` 不能再次传入来重开组；重复标签仍对应不同组，点分隔标签也不表示层级。
-- 资源归属在注册时捕获；通道则在创建 `PassBuilder` 时捕获所属组。跨组使用不会移动声明，也不会改变存储所有权或录制内句柄的有效范围。
+- 注册资源时确定其所属组，创建通道构建器时确定通道所属组。跨组使用不会移动声明，也不会改变存储所有权或录制内句柄的有效范围。
 
 <a id="bloom-grouping-adapter"></a>
 
@@ -146,7 +146,9 @@ ZenFG 会校验与设备无关的纹理形状规则，以及保留瞬态分配�
 | 绑定导入的原生对象 | `bind_imported_texture()`, `bind_imported_buffer()` |
 | 选择纹理子资源 | `create_texture_view()` |
 | 录制渲染或计算工作 | `render_pass()` / `finish_render()`, `compute_pass()` / `finish_compute()` |
-| 录制复制或清除操作 | `copy_pass()` 及类型化复制方法, `clear_buffer()`, `clear_buffers()` |
+| 录制可执行的复制命令 | `copy_commands()` / `finish()`（开发版），或 `copy_pass()` 及类型化复制方法 |
+| 为图规划手动声明复制访问 | `copy_pass()` |
+| 清除缓冲区 | `clear_buffer()`, `clear_buffers()` |
 | 编码由图拥有的自定义命令 | `command_pass()` / `finish_command()` |
 | 调用自行提交的渲染器 | `external_submission()` / `finish_external()` |
 | 保留可观察值 | `mark_present()`, `mark_buffer_root()`, `mark_texture_root()`, `mark_readback()` |
@@ -156,7 +158,9 @@ ZenFG 会校验与设备无关的纹理形状规则，以及保留瞬态分配�
 | 检查或管理保留的分配 | `resource_pool_stats()`, `create_resource_pool_scope()`, `clear_resource_pool_scope()`, `clear_resource_pool()`, `evict_resource_pool()` |
 | 导出 Snapshot 1.2 | `snapshot::create_frame_graph_snapshot()`，须启用功能标志 `snapshot` |
 
-准确签名、字段、默认值和结构化 `FGxxxx` 错误见 [docs.rs](https://docs.rs/zenfg).
+在开发分支上，建议使用 `Frame::copy_commands` 录制可执行的复制命令。它返回的 `CopyPassBuilder` 会为每条命令记录源和目标访问。录制至少一条命令后，调用一次 `finish()`。如果通道中没有命令，结束时会返回 `FG1106`。零尺寸复制仍算作一条命令。已有调用方可参阅[升级说明][zenfg-migration]。
+
+已发布版本的准确签名、字段、默认值和结构化 `FGxxxx` 错误见 [docs.rs](https://docs.rs/zenfg)。
 
 <a id="key-pattern-bind-and-resolve-typed-access"></a>
 

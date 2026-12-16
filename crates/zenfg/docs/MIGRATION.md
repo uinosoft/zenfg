@@ -10,6 +10,29 @@
 Package API versions and Snapshot wire versions are independent. The historical
 changes below apply to the named releases, not to every current integration.
 
+## Executable copy commands (unreleased)
+
+For a pass that only records copies, change the entry point and keep the
+same commands and `finish()` call.
+
+```diff
+-let mut copy = frame.copy_pass("transfer");
++let mut copy = frame.copy_commands("transfer");
+ copy.copy_buffer_to_buffer(src, 0, dst, 0, 64)?;
+ copy.finish()?;
+```
+
+`CopyPassBuilder` supports all four buffer and texture copy directions,
+`id()` and `set_side_effect()`. Each command declares its own accesses.
+Manual access declarations and callback finishers fail to compile on this
+builder. If a loop can emit zero commands, skip creating the pass in that
+case. Calling `finish()` without a command returns `FG1106` and preserves
+the error for compilation.
+
+`Frame::copy_pass` retains its existing signature and behavior. Keep using
+it for planning graphs that declare accesses by hand. The execution checks
+described below still apply.
+
 ## Copy passes in zenfg 0.3.1
 
 Each copy command records its own source and destination accesses. For example,
