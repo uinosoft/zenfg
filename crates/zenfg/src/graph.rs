@@ -5,11 +5,11 @@ use core::{
 use std::collections::HashMap;
 
 use crate::{
-    Buffer, BufferDesc, BufferRange, ClearBufferOp, CompileOptions, CompiledFrame, DebugGroupId,
-    FrameGraphError, ImportBufferOptions, ImportTextureOptions, InitialContents, NodeKind,
-    NormalizedTextureViewDesc, PassBuilder, PassId, ResourceDescriptor, ResourceId, ResourceOrigin,
-    RootReason, Texture, TextureDesc, TextureSubresourceRange, TextureTarget, TextureView,
-    TextureViewDesc, ViewId, compiler,
+    Buffer, BufferDesc, BufferRange, ClearBufferOp, CompileOptions, CompiledFrame, CopyPassBuilder,
+    DebugGroupId, FrameGraphError, ImportBufferOptions, ImportTextureOptions, InitialContents,
+    NodeKind, NormalizedTextureViewDesc, PassBuilder, PassId, ResourceDescriptor, ResourceId,
+    ResourceOrigin, RootReason, Texture, TextureDesc, TextureSubresourceRange, TextureTarget,
+    TextureView, TextureViewDesc, ViewId, compiler,
     execution::{ClearBufferOperation, NativeResource, NodeExecutor},
     gpu_timing::GpuProfiler,
     model::{DebugGroupRecord, NormalizedRange, ResourceRecord, RootRecord, ViewRecord},
@@ -548,8 +548,36 @@ impl<'frame> Frame<'frame> {
         self.pass(NodeKind::Compute, label, false)
     }
 
-    /// Starts a declarative copy node.
+    /// Starts a copy node whose accesses come from its copy commands.
     ///
+    /// Record one or more copies and call [`CopyPassBuilder::finish`]. The
+    /// builder exposes no standalone access declarations or callback finishers.
+    /// Use [`Self::copy_pass`] for manual access declarations in planning graphs.
+    ///
+    /// ```
+    /// # use zenfg::{BufferDesc, BufferRange, CompileOptions, FrameGraph, RootReason};
+    /// # fn main() -> Result<(), zenfg::FrameGraphError> {
+    /// let mut graph = FrameGraph::new();
+    /// let mut frame = graph.begin_frame();
+    /// let src = frame.create_buffer(BufferDesc::new("source", 64))?;
+    /// let dst = frame.create_buffer(BufferDesc::new("output", 64))?;
+    /// frame.clear_buffer("initialize", src, BufferRange::whole())?;
+    /// let mut copy = frame.copy_commands("copy halves");
+    /// copy.copy_buffer_to_buffer(src, 0, dst, 0, 32)?
+    ///     .copy_buffer_to_buffer(src, 32, dst, 32, 32)?;
+    /// copy.finish()?;
+    /// frame.mark_buffer_root(dst, BufferRange::whole(), RootReason::Output)?;
+    /// assert_eq!(frame.compile(CompileOptions::default())?.retained_node_count(), 2);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn copy_commands(&mut self, label: impl Into<String>) -> CopyPassBuilder<'_, 'frame> {
+        CopyPassBuilder::new(self, label)
+    }
+
+    /// Starts a copy node with access to the full [`PassBuilder`] API.
+    ///
+    /// Prefer [`Self::copy_commands`] for executable copies.
     /// Copy operations encode themselves during execution; finish with
     /// [`PassBuilder::finish`] rather than supplying a callback.
     /// Standalone copy access declarations are for planning only. Execution

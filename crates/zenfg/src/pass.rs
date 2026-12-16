@@ -1147,6 +1147,118 @@ impl Drop for PassBuilder<'_, '_> {
     }
 }
 
+/// Records copy commands and their resource accesses as one graph node.
+///
+/// Created by [`Frame::copy_commands`]. Each successful command declares its
+/// own source and destination. A rejected command leaves earlier commands
+/// intact, so the caller can correct it and continue recording.
+/// Dropping the builder without [`finish`](Self::finish) causes compilation
+/// to return [`FrameGraphError::UnclosedPass`].
+#[must_use = "call finish to close the copy pass"]
+pub struct CopyPassBuilder<'a, 'frame> {
+    pass: PassBuilder<'a, 'frame>,
+}
+
+impl<'a, 'frame> CopyPassBuilder<'a, 'frame> {
+    pub(crate) fn new(frame: &'a mut Frame<'frame>, label: impl Into<String>) -> Self {
+        Self {
+            pass: frame.copy_pass(label),
+        }
+    }
+
+    /// Returns the recording-local identity reserved for this copy node.
+    #[inline]
+    pub fn id(&self) -> PassId {
+        self.pass.id()
+    }
+
+    /// Retains this node independently of output roots when enabled.
+    /// Copy nodes start with side effects disabled.
+    #[inline]
+    pub fn set_side_effect(&mut self, side_effect: bool) -> &mut Self {
+        self.pass.set_side_effect(side_effect);
+        self
+    }
+
+    /// Copies a byte range between buffers. wgpu validates native alignment.
+    #[inline]
+    pub fn copy_buffer_to_buffer(
+        &mut self,
+        source: Buffer<'frame>,
+        source_offset: u64,
+        destination: Buffer<'frame>,
+        destination_offset: u64,
+        size: u64,
+    ) -> Result<&mut Self, FrameGraphError> {
+        self.pass.copy_buffer_to_buffer(
+            source,
+            source_offset,
+            destination,
+            destination_offset,
+            size,
+        )?;
+        Ok(self)
+    }
+
+    /// Copies a buffer layout into a texture region. See
+    /// [`PassBuilder::copy_buffer_to_texture`] for footprint requirements.
+    #[inline]
+    pub fn copy_buffer_to_texture(
+        &mut self,
+        source: BufferTextureCopyLocation<'frame>,
+        destination: TextureCopyLocation<'frame>,
+        copy_size: wgpu::Extent3d,
+    ) -> Result<&mut Self, FrameGraphError> {
+        self.pass
+            .copy_buffer_to_texture(source, destination, copy_size)?;
+        Ok(self)
+    }
+
+    /// Copies a texture region into a buffer. Row or layer padding requires
+    /// defined previous buffer contents. See [`PassBuilder::copy_texture_to_buffer`].
+    #[inline]
+    pub fn copy_texture_to_buffer(
+        &mut self,
+        source: TextureCopyLocation<'frame>,
+        destination: BufferTextureCopyLocation<'frame>,
+        copy_size: wgpu::Extent3d,
+    ) -> Result<&mut Self, FrameGraphError> {
+        self.pass
+            .copy_texture_to_buffer(source, destination, copy_size)?;
+        Ok(self)
+    }
+
+    /// Copies a region between textures. wgpu validates native format,
+    /// dimension, aspect and overlap compatibility.
+    #[inline]
+    pub fn copy_texture_to_texture(
+        &mut self,
+        source: TextureCopyLocation<'frame>,
+        destination: TextureCopyLocation<'frame>,
+        copy_size: wgpu::Extent3d,
+    ) -> Result<&mut Self, FrameGraphError> {
+        self.pass
+            .copy_texture_to_texture(source, destination, copy_size)?;
+        Ok(self)
+    }
+
+    /// Closes the node and returns its identity.
+    ///
+    /// With no recorded commands this returns [`FrameGraphError::InvalidNodeOperation`]
+    /// and preserves the error for compilation. A zero-sized copy counts as
+    /// a command but has no graph content effect.
+    #[inline]
+    pub fn finish(mut self) -> Result<PassId, FrameGraphError> {
+        if self.pass.copy_operations.is_empty() {
+            let error = self
+                .pass
+                .invalid_operation(None, "copy_commands requires at least one copy operation");
+            return Err(self.pass.fail_finish(error));
+        }
+        self.pass.finish()
+    }
+}
+
 fn validate_texture_role(
     frame: &Frame<'_>,
     resource: ResourceId,
