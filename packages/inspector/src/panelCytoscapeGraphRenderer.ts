@@ -131,6 +131,14 @@ export class CytoscapeGraphRenderer implements GraphRenderer {
             this.hideTooltip();
             this.core?.elements().removeClass('semantic-hover');
         }
+        // An edge visibility change can arrive while ELK is running. The pending
+        // viewport actions still target the same layout in this capture.
+        if (this.latestRequest && this.latestRequest.scene.contentKey !== request.scene.contentKey
+            && sameCaptureLayout(this.latestRequest, request)) {
+            if (this.fitTargetContentKey) this.fitTargetContentKey = request.scene.contentKey;
+            if (this.anchorTargetContentKey) this.anchorTargetContentKey = request.scene.contentKey;
+            if (this.pendingReveal) this.pendingReveal = { ...this.pendingReveal, contentKey: request.scene.contentKey };
+        }
         this.latestRequest = request;
         if (request.reveal) {
             this.pendingReveal = { request: request.reveal, contentKey: request.scene.contentKey, captureRevision: request.captureRevision };
@@ -328,7 +336,7 @@ export class CytoscapeGraphRenderer implements GraphRenderer {
             try {
                 if (!this.core) this.showStatus('loading', 'Loading graph runtime…');
                 await this.ensureRuntime();
-                const runtimeRequest = this.resolveCurrentRequest(version, request.scene.contentKey);
+                const runtimeRequest = this.resolveCurrentRequest(version, request);
                 if (!runtimeRequest) continue;
                 ({ version, request } = runtimeRequest);
                 const core = this.core!;
@@ -354,7 +362,7 @@ export class CytoscapeGraphRenderer implements GraphRenderer {
                     const geometryRevision = this.geometryRevision;
                     layoutResult = await this.environment.layoutScene(this.elk!, request.scene, this.theme);
                     if (geometryRevision !== this.geometryRevision) continue;
-                    const layoutRequest = this.resolveCurrentRequest(version, request.scene.contentKey);
+                    const layoutRequest = this.resolveCurrentRequest(version, request, true);
                     if (!layoutRequest) continue;
                     ({ version, request } = layoutRequest);
                 }
@@ -398,7 +406,7 @@ export class CytoscapeGraphRenderer implements GraphRenderer {
                 this.hideStatus();
                 this.processedVersion = version;
             } catch (error) {
-                const failedRequest = this.resolveCurrentRequest(version, request.scene.contentKey);
+                const failedRequest = this.resolveCurrentRequest(version, request);
                 if (!failedRequest) continue;
                 ({ version, request } = failedRequest);
                 this.forceRelayout = false;
@@ -644,16 +652,24 @@ export class CytoscapeGraphRenderer implements GraphRenderer {
 
     private resolveCurrentRequest(
         version: number,
-        contentKey: string,
+        source: GraphRenderRequest,
+        reuseLayout = false,
     ): { readonly version: number; readonly request: GraphRenderRequest } | undefined {
         if (this.destroyed) return undefined;
         const request = this.latestRequest;
         if (!request) return undefined;
-        if (version === this.requestVersion || request.scene.contentKey === contentKey) {
+        if (version === this.requestVersion || request.scene.contentKey === source.scene.contentKey
+            || (reuseLayout && sameCaptureLayout(source, request))) {
             return { version: this.requestVersion, request };
         }
         return undefined;
     }
+}
+
+function sameCaptureLayout(a: GraphRenderRequest, b: GraphRenderRequest): boolean {
+    return a.captureRevision !== undefined && a.captureRevision === b.captureRevision
+        && a.scene.topologyKey === b.scene.topologyKey
+        && graphLayoutGeometryKey(a.scene) === graphLayoutGeometryKey(b.scene);
 }
 
 const browserGraphRendererEnvironment: GraphRendererEnvironment = {
@@ -775,6 +791,7 @@ function edgeRenderableData(edge: GraphSceneEdge): Record<string, unknown> {
     const detailLabel = graphEdgeDisplayLabel(edge);
     return {
         kind: edge.kind,
+        orderingHidden: edge.hidden ? 1 : 0,
         detailLabel,
         displayLabel: detailLabel,
         tooltip: edge.title,

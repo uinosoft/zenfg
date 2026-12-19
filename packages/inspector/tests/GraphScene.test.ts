@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createGraphLegend, nodeDimensions } from '../src/panelGraphVisuals.ts';
+import { graphRelationFocus } from '../src/panelGraphFocus.ts';
 import { createDebugViewModel, rootKey } from '../src/debugCaptureModel.ts';
 import type { FrameGraphSnapshotGpuTimings, FrameGraphSnapshotNodeKind } from '@zenfg/snapshot';
 import { resolveSelectedDetail, selectionExists } from '../src/panelSelection.ts';
@@ -263,6 +264,17 @@ test('folds representative dependencies per resource and gives value dependencie
     assert.equal(edge.underlyingDependencyCount, 2);
     assert.equal(edge.title, 'scene → PostFX\nResource: scene-color\nRelationships: Value · Ordering\nUnderlying relations: 2');
     assert.equal(scene.interaction.semanticReferencesByElementId.get(edge.id)?.dependencies.length, 2);
+    const filtered = createGraphScene(snapshot, {
+        groupsEnabled: true, expandedGroupPaths: new Set(), showOrderingDependencies: false,
+    });
+    const visible = filtered.edges.find(candidate => candidate.id === edge.id)!;
+    assert.equal(filtered.topologyKey, scene.topologyKey);
+    assert.equal(visible.hidden, false);
+    assert.deepEqual(visible.relations.map(relation => relation.role), ['value']);
+    assert.equal(visible.title, 'scene → PostFX\nResource: scene-color\nRelationships: Value\nUnderlying relations: 1');
+    assert.equal(filtered.interaction.semanticReferencesByElementId.get(edge.id)?.dependencies.length, 1);
+    assert.deepEqual(filtered.interaction.selectionByElementId.get(edge.id), scene.interaction.selectionByElementId.get(edge.id));
+    assert.equal(edge.underlyingDependencyCount, 2);
 });
 
 test('eliminates dependencies internal to one collapsed representative', () => {
@@ -367,6 +379,22 @@ test('ordering dependencies also suppress redundant declaration entrances', () =
     const scene = createGraphScene(snapshot, { groupsEnabled: false, expandedGroupPaths: new Set() });
     assert.equal(scene.edges.filter((edge) => edge.relations.some((relation) => relation.role === 'declaration')).length, 2);
     assert.equal(scene.edges.filter((edge) => edge.kind === 'ordering').length, 2);
+    const filtered = createGraphScene(snapshot, { groupsEnabled: false, expandedGroupPaths: new Set(), showOrderingDependencies: false });
+    assert.equal(filtered.topologyKey, scene.topologyKey);
+    assert.deepEqual(filtered.edges.filter(edge => !edge.hidden), scene.edges.filter(edge => edge.kind !== 'ordering'),
+        'hiding ordering never invents a new declaration or changes output edges');
+    for (const edge of filtered.edges.filter(edge => edge.hidden)) {
+        const key = selectionKey({ kind: 'resource', id: edge.resourceId });
+        assert.equal(filtered.interaction.selectionByElementId.has(edge.id), false);
+        assert.equal(filtered.interaction.semanticReferencesByElementId.has(edge.id), false);
+        assert.ok(!filtered.interaction.hoverElementIdsBySelection.get(key)?.includes(edge.id));
+        assert.ok(!filtered.interaction.primaryElementIdsBySelection.get(key)?.includes(edge.id));
+    }
+    const grouped = createGraphScene(snapshot, { groupsEnabled: true, expandedGroupPaths: new Set(), showOrderingDependencies: false });
+    const focus = graphRelationFocus(grouped, { kind: 'group', pathKey: snapshot.debugGroups[0].pathKey })!;
+    assert.ok(!focus.has('pass:node:1') && !focus.has('pass:node:3'));
+    assert.ok(createGraphLegend(snapshot).some(entry => entry.key === 'ordering'));
+    assert.ok(!createGraphLegend(snapshot, undefined, true, false).some(entry => entry.key === 'ordering'));
 });
 
 test('outputs retain exact producer and initial-content relations, including root-only resources', () => {

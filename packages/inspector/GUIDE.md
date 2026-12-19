@@ -228,7 +228,8 @@ press Escape, or click outside to dismiss it.
 Graph controls also float over the canvas. **Search** opens the search field;
 **Escape** dismisses it. Results show object type, ID, and group path when available;
 exact names and IDs rank first. Arrow keys move through results and Enter locates
-the active result. **Display** contains Declarations, Groups, and Collapse All.
+the active result. **Display** contains Declarations, Groups, Ordering dependencies,
+and Collapse All.
 Zoom controls show the current percentage, with zoom in/out, **100%** for readable
 scale, **Fit selection**, and **Fit** for the full graph. These controls preserve
 selection and do not expand groups. The selected-group action provides explicit
@@ -415,6 +416,18 @@ The toggle persists across views, captures, and imports within this Inspector in
 Changing it fits the updated graph while preserving selection and group expansion.
 Resources tables, details, memory, and Snapshot exports remain complete.
 
+To follow data flow in a dense graph, turn off **Display → Ordering dependencies**.
+This hides edges that only constrain execution order. Value, declaration and
+output links keep their current visibility. Edge hints and **Focus relations**
+ignore hidden dependencies, including those on mixed edges. **Display**
+indicates when ordering is hidden.
+Each Inspector starts with ordering visible and remembers your choice across
+captures and imports.
+
+Toggling ordering preserves the layout, viewport and selection. Hidden edges
+still count toward the graph layout budget. Pass **Relations**, **Trace** and
+the Snapshot retain all recorded dependencies.
+
 All nodes use single-line borders. Ordinary passes are rounded rectangles,
 external submissions are cut-corner rectangles, resource entrances are ellipses,
 and output roots are right-pointing tags. Declarations and outputs each have a
@@ -431,7 +444,8 @@ available on hover and in details. Output ranges appear only to distinguish
 different ranges of the same resource and purpose. Exact ranges and final sources
 remain in hover/details. Semantic zoom hides auxiliary types and range summaries.
 The grouped legend describes the whole snapshot's Frame Flow, including collapsed
-objects, respects the Declarations toggle, and remains stable while groups expand/collapse. Culled-only categories
+objects. It respects the **Declarations** and **Ordering dependencies** toggles
+and remains stable while groups expand or collapse. Culled-only categories
 and unused resources do not add legend entries.
 
 Category fills are opaque sRGB tints over the canvas: 18% in Storm and 8% in

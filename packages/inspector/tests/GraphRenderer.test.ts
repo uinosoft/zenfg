@@ -1058,6 +1058,35 @@ test('discards stale layout results and rebuilds interaction for the latest scen
     renderer.destroy();
 });
 
+test('ordering visibility reuses a pending layout and preserves the initial viewport fit', async context => {
+    const capture = createNestedCapture();
+    const model = createLegacyDebugViewModel({ ...capture, compilation: { ...capture.compilation,
+        dependencies: capture.compilation.dependencies.map(edge => ({ ...edge, kind: 'ordering' as const })),
+    } });
+    const options = { groupsEnabled: false, expandedGroupPaths: new Set<string>(), showResourceDeclarations: false };
+    const shown = createGraphScene(model, options);
+    const hidden = createGraphScene(model, { ...options, showOrderingDependencies: false });
+    const pending = deferred<GraphLayoutResult>();
+    let layouts = 0;
+    const harness = createRendererHarness({ layoutScene: async () => { layouts++; return pending.promise; } });
+    const renderer = new CytoscapeGraphRenderer(harness.host, harness.environment);
+    context.after(() => renderer.destroy());
+    renderer.render({ ...graphRequest(shown), fit: true, captureRevision: 1 });
+    await waitFor(() => layouts === 1);
+    const core = harness.core!;
+    const fits = recordTargetFits(core);
+    renderer.render({ ...graphRequest(hidden), captureRevision: 1 });
+    pending.resolve(testLayout(shown, 30));
+    await waitFor(() => core.edges().length === 1);
+    assert.equal(layouts, 1);
+    assert.equal(fits.length, 1);
+    assert.equal(core.edges()[0].visible(), false);
+    renderer.render({ ...graphRequest(shown), captureRevision: 1 });
+    await waitFor(() => core.edges()[0].visible());
+    assert.equal(layouts, 1);
+    assert.equal(fits.length, 1);
+});
+
 test('coalesces interaction updates without restarting the same in-flight layout', async () => {
     const scene = createGraphScene(createLegacyDebugViewModel(createNestedCapture()), {
          groupsEnabled: false, expandedGroupPaths: new Set(),

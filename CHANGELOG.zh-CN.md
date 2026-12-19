@@ -1,4 +1,4 @@
-<!-- translation: {"version":1,"source":"CHANGELOG.md","sourceHash":"d0db578cc40d227fb7deebf44c237f8bb8ba075224b17d49dd8a22077cac88d3","state":"ready"} -->
+<!-- translation: {"version":1,"source":"CHANGELOG.md","sourceHash":"c97344979faa7b6bbb112401629f10fb37537ff2d535702ff2bf0b4e33427057","state":"ready"} -->
 
 <a id="changelog"></a>
 
@@ -17,6 +17,7 @@
 
 ## 未发布
 
+- [Inspector](packages/inspector/GUIDE.zh-CN.md) 新增 **Display → Ordering dependencies** 开关。顺序依赖边默认可见。隐藏后图布局保持不变，仍可在 **Trace** 中查看顺序依赖详情。
 - [Inspector](packages/inspector/GUIDE.zh-CN.md) 在通道的 **Relations** 中新增 **Trace**。可以追踪资源的直接生产者和消费者，单独查看顺序依赖，并用 **Back** 返回。图视口和筛选条件保持不变。
 - Rust 包 `zenfg` 新增 [`Frame::copy_commands`](crates/zenfg/docs/MIGRATION.zh-CN.md)，用于录制可执行的复制命令。使用它返回的 `CopyPassBuilder` 时，Rust 编译器会拒绝将复制命令与手动访问声明混用。现有 `Frame::copy_pass` 调用继续兼容。
 
