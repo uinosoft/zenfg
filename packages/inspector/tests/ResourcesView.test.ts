@@ -159,9 +159,11 @@ test('resource access relations group by pass in execution Order, retain range r
 	assert.deepEqual(revealed, [[{ kind: 'culled', id: 'node:unused' }, 'passes']]);
 	filter(view, 'Read').focus(); filter(view, 'Read').click();
 	assert.strictEqual(document.activeElement, filter(view, 'Read')); assert.equal(filter(view, 'Read').getAttribute('aria-pressed'), 'true');
-	view.setSnapshot(createDebugViewModel(snapshot)); assert.strictEqual(document.activeElement, filter(view, 'Read'));
 	assert.equal(view.root.querySelectorAll('.zenfg-inspector-resource-access-records li').length, 4);
 	filter(view, 'Write').click(); assert.deepEqual(entries().map(entry => entry.dataset.accessNodeId), ['node:scene']);
+	view.setSnapshot(createDebugViewModel(snapshot));
+	assert.equal(view.isOpen, false);
+	assert.equal(entries().length, 0);
 	view.setSelection({ kind: 'resource', id: 'resource:unused-data' }); view.showResourceAccesses('all');
 	assert.equal(filter(view, 'All').getAttribute('aria-pressed'), 'true'); assert.match(entries()[0]!.textContent!, /bytes 0–4096/);
 });
