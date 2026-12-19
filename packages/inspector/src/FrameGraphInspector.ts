@@ -171,6 +171,7 @@ export class FrameGraphInspector {
 		graphLegend.setAttribute('aria-label', 'Graph legend');
 		this.graphControls = new GraphControls({
 			onDeclarations: () => this.toggleDeclarations(),
+			onOrdering: () => this.toggleOrdering(),
 			onGroups: () => this.toggleGroups(),
 			onCollapseAll: () => this.collapseAllGroups(),
 			onFocusRelations: () => this.toggleFocusRelations(),
@@ -190,6 +191,7 @@ export class FrameGraphInspector {
 			layoutElementBudget,
 			groupsEnabled: true,
 			showResourceDeclarations: options.showResourceDeclarations ?? false,
+			showOrderingDependencies: true,
 			expandedGroupPaths: new Set(),
 			fitOnNextRender: true,
 		};
@@ -244,7 +246,7 @@ export class FrameGraphInspector {
         const theme = resolveGraphTheme(this.dom);
         this.graphView.theme = theme;
         this.graphView.renderer?.setTheme?.(theme);
-        if (this.viewModel) renderGraphLegend(this.graphView.legend, this.viewModel, theme, this.graphView.showResourceDeclarations);
+        if (this.viewModel) renderGraphLegend(this.graphView.legend, this.viewModel, theme, this.graphView.showResourceDeclarations, this.graphView.showOrderingDependencies);
     }
 
 	/**
@@ -585,6 +587,7 @@ export class FrameGraphInspector {
 			snapshot: this.viewModel,
 			selected: this.selected,
 			showResourceDeclarations: this.graphView.showResourceDeclarations ?? false,
+			showOrderingDependencies: this.graphView.showOrderingDependencies ?? true,
 			groupsEnabled: this.graphView.groupsEnabled,
 			expandedGroupPaths: this.graphView.expandedGroupPaths,
 			focusRelations: this.graphView.focusRelations ?? false,
@@ -596,6 +599,13 @@ export class FrameGraphInspector {
 	private toggleFocusRelations(): void {
 		if (this.selected?.kind !== 'node' && this.selected?.kind !== 'group') return;
 		this.graphView.focusRelations = !this.graphView.focusRelations;
+		this.updateGraphControls();
+		this.workbench.refreshGraphStructure();
+	}
+
+	private toggleOrdering(): void {
+		this.handleHover(undefined);
+		this.graphView.showOrderingDependencies = !(this.graphView.showOrderingDependencies ?? true);
 		this.updateGraphControls();
 		this.workbench.refreshGraphStructure();
 	}

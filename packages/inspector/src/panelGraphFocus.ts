@@ -25,6 +25,7 @@ export function graphRelationFocus(scene: GraphScene, selected: Selection | unde
     }
     const focused = new Set(members);
     for (const edge of scene.edges) {
+        if (edge.hidden) continue;
         const related = selected.kind === 'node'
             ? edge.relations.some(relation => relation.nodeIds.includes(selected.id))
             : members.has(edge.from) || members.has(edge.to);

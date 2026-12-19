@@ -69,6 +69,8 @@ type GraphSceneEdgeBase = {
 
 export type GraphSceneEdge = GraphSceneEdgeBase & {
     readonly kind: 'flow' | 'ordering';
+    /** Keep hidden edges in the layout and its budget, outside the interaction index. */
+    readonly hidden?: boolean;
     readonly relations: readonly GraphFlowRelation[];
     readonly underlyingDependencies: readonly FrameGraphDebugEdge[];
     readonly underlyingDependencyCount: number;
@@ -101,6 +103,7 @@ export type GraphScene = {
 export type CreateGraphSceneOptions = {
     readonly groupsEnabled: boolean;
     readonly showResourceDeclarations?: boolean;
+    readonly showOrderingDependencies?: boolean;
     readonly expandedGroupPaths: ReadonlySet<string>;
 };
 
@@ -111,13 +114,6 @@ type MutableInteractionIndex = {
     readonly resourceElementIdsByResourceId: Map<string, GraphSceneElementId[]>;
     readonly semanticReferencesByElementId: Map<GraphSceneElementId, GraphSemanticReferences>;
 };
-
-export function createGraphScene(
-    snapshot: FrameGraphDebugViewModel,
-    options: CreateGraphSceneOptions,
-): GraphScene {
-    return createFrameFlowScene(snapshot, options.groupsEnabled, options.expandedGroupPaths, options.showResourceDeclarations ?? true);
-}
 
 export function graphGroupElementId(pathKey: string): GraphSceneElementId {
     return `group:${pathKey}`;
@@ -142,11 +138,9 @@ export function selectionKey(selection: Selection): string {
     }
 }
 
-function createFrameFlowScene(
+export function createGraphScene(
     snapshot: FrameGraphDebugViewModel,
-    groupsEnabled: boolean,
-    expandedGroupPaths: ReadonlySet<string>,
-    showResourceDeclarations: boolean,
+    { groupsEnabled, expandedGroupPaths, showResourceDeclarations = true, showOrderingDependencies = true }: CreateGraphSceneOptions,
 ): GraphScene {
     const interaction = createMutableInteractionIndex();
     const segmentByNodeId = executionSegmentByNodeId(snapshot);
@@ -366,21 +360,24 @@ function createFrameFlowScene(
         ...rootNodes.map((node) => [node.id, node.label.split('\n')[0] + ' · ' + labelResource(snapshot.resourceById.get(node.resourceId)!)] as const),
     ]);
     const edges: GraphSceneEdge[] = [...aggregates.entries()].map(([key, entry]) => {
-        const underlyingDependencies = entry.relations.flatMap((relation) => relation.dependency ? [relation.dependency] : []);
+        // Filter after projection. One line between collapsed groups may carry both kinds.
+        const relations = showOrderingDependencies ? entry.relations : entry.relations.filter(relation => relation.role !== 'ordering');
+        const underlyingDependencies = relations.flatMap((relation) => relation.dependency ? [relation.dependency] : []);
         const edge: GraphSceneEdge = {
-            id: 'flow:' + key, ...entry,
+            id: 'flow:' + key, ...entry, relations, hidden: relations.length === 0,
             kind: entry.relations.every((relation) => relation.role === 'ordering') ? 'ordering' : 'flow',
-            title: [
+            title: !relations.length ? '' : [
                 `${endpointLabels.get(entry.from) ?? entry.from} → ${endpointLabels.get(entry.to) ?? entry.to}`,
                 `Resource: ${labelResource(snapshot.resourceById.get(entry.resourceId)!)}`,
-                `Relationships: ${unique(entry.relations.map((relation) => relationRoleLabel(relation.role))).join(' · ')}`,
-                `Underlying relations: ${entry.relations.length}`,
+                `Relationships: ${unique(relations.map((relation) => relationRoleLabel(relation.role))).join(' · ')}`,
+                `Underlying relations: ${relations.length}`,
             ].join('\n'),
             underlyingDependencies, underlyingDependencyCount: underlyingDependencies.length,
         };
+        if (edge.hidden) return edge;
         const selection: Selection = { kind: 'resource', id: entry.resourceId };
         registerElement(interaction, edge.id, selection, emptyReferences({
-            nodeIds: unique(entry.relations.flatMap((relation) => relation.nodeIds)), resourceIds: [entry.resourceId], dependencies: underlyingDependencies,
+            nodeIds: unique(relations.flatMap((relation) => relation.nodeIds)), resourceIds: [entry.resourceId], dependencies: underlyingDependencies,
         }));
         const resourceElements = interaction.resourceElementIdsByResourceId.get(entry.resourceId) ?? [];
         resourceElements.push(edge.id);

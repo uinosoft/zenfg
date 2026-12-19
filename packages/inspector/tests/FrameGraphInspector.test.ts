@@ -1506,6 +1506,52 @@ test('graph Display options preserve toggles and close with Escape or outside cl
 	} finally { panel.destroy(); testWindow.close(); }
 });
 
+test('ordering visibility stays local to Graph and persists across captures without changing Trace', () => {
+	const testWindow = installDom();
+	const panel = mountFrameGraphInspector(document.body);
+	try {
+		const graph = (panel as unknown as { graphView: GraphViewState }).graphView;
+		const requests: GraphRenderRequest[] = [];
+		graph.renderer = {
+			render: next => { requests.push(next); }, destroy: () => {}, resize: () => {},
+			fit: () => assert.fail('Unexpected fit'), relayout: () => assert.fail('Unexpected layout'),
+		};
+		const capture = createGroupedCapture();
+		const snapshot = toSnapshot({ ...capture, compilation: { ...capture.compilation,
+			dependencies: capture.compilation.dependencies.map(edge => ({ ...edge, kind: 'ordering' as const })),
+		} });
+		panel.setSnapshot(snapshot);
+		const control = tabButton(graph.toolbar, 'Ordering dependencies');
+		const status = graph.toolbar.querySelector<HTMLElement>('.zenfg-inspector-ordering-status')!;
+		assert.equal(control.getAttribute('aria-pressed'), 'true');
+		assert.equal(status.hidden, true);
+		const initial = requests.at(-1)!;
+		const pass = { kind: 'node', id: 'node:3' } as const;
+		initial.onSelect(pass);
+		const inspector = panel.dom.querySelector('.zenfg-inspector-inspector')!;
+		tabButton(inspector, 'Relations').click();
+		const trace = inspector.querySelector<HTMLDetailsElement>('.zenfg-inspector-resource-trace')!;
+		trace.querySelector('summary')!.click();
+		assert.match(trace.textContent!, /Ordering · upstream/);
+		control.click();
+		const hidden = requests.at(-1)!;
+		assert.equal(control.getAttribute('aria-pressed'), 'false');
+		assert.equal(status.hidden, false);
+		assert.equal(hidden.fit, false);
+		assert.deepEqual(hidden.selected, pass);
+		assert.equal(hidden.scene.topologyKey, initial.scene.topologyKey);
+		assert.equal(hidden.scene.edges.filter(edge => edge.hidden).length, 2);
+		assert.ok(trace.isConnected && trace.open);
+		assert.match(trace.textContent!, /Ordering · upstream/);
+		panel.setSnapshot(snapshot);
+		assert.equal(control.getAttribute('aria-pressed'), 'false');
+		assert.equal(requests.at(-1)!.scene.edges.filter(edge => edge.hidden).length, 2);
+		control.click();
+		assert.equal(status.hidden, true);
+		assert.equal(requests.at(-1)!.scene.contentKey, initial.scene.contentKey);
+	} finally { panel.destroy(); testWindow.close(); }
+});
+
 test('keyboard focus from Display to Search closes only the active graph popover', () => {
 	const testWindow = installDom();
 	const panel = mountFrameGraphInspector(document.body);

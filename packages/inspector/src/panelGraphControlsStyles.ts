@@ -10,8 +10,12 @@ export const GRAPH_CONTROLS_STYLES = `
 .zenfg-inspector-graph-action-controls > button,
 .zenfg-inspector-graph-search > button { box-shadow: var(--fgd-shadow); }
 .zenfg-inspector-graph-toolbar [hidden] { display: none !important; }
+.zenfg-inspector-ordering-status {
+  padding: 1px 5px; border-radius: var(--fgd-radius-sm); background: var(--fgd-accent-soft);
+  color: var(--fgd-accent); font-size: var(--fgd-font-size-small); white-space: nowrap;
+}
 .zenfg-inspector-graph-display-popover {
-  position: absolute; top: calc(100% + 6px); right: 0; width: 220px; max-width: calc(100cqw - 32px);
+  position: absolute; top: calc(100% + 6px); right: 0; width: 244px; max-width: calc(100cqw - 32px);
   display: flex; flex-direction: column; gap: 5px; padding: 10px; border: 1px solid var(--fgd-border);
   border-radius: var(--fgd-radius-sm); background: var(--fgd-surface-raised); box-shadow: var(--fgd-shadow);
 }

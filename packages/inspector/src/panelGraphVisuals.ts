@@ -35,7 +35,12 @@ export type GraphLegendEntry = {
     readonly hollowArrow?: boolean;
 };
 
-export function createGraphLegend(snapshot: FrameGraphDebugViewModel, theme: GraphVisualTheme = GRAPH_VISUAL_THEME, showResourceDeclarations = true): readonly GraphLegendEntry[] {
+export function createGraphLegend(
+    snapshot: FrameGraphDebugViewModel,
+    theme: GraphVisualTheme = GRAPH_VISUAL_THEME,
+    showResourceDeclarations = true,
+    showOrderingDependencies = true,
+): readonly GraphLegendEntry[] {
     const nodeEntries = {
         render: nodeLegend('render', 'Render', theme.render.stroke),
         compute: nodeLegend('compute', 'Compute', theme.compute.stroke),
@@ -66,7 +71,7 @@ export function createGraphLegend(snapshot: FrameGraphDebugViewModel, theme: Gra
         || snapshot.roots.some((root) => root.resource && root.resolution && ((showResourceDeclarations && root.resolution.usesInitialContents) || root.resolution.producerNodeIds.length))) {
         entries.push(edgeLegend('flow', 'Resource Flow', theme.dependency.value, 'solid'));
     }
-    if (snapshot.edges.some((edge) => edge.kind === 'ordering')) {
+    if (showOrderingDependencies && snapshot.edges.some((edge) => edge.kind === 'ordering')) {
         entries.push({
             ...edgeLegend('ordering', 'Order', theme.dependency.ordering, 'dotted'),
             hollowArrow: true,
@@ -200,6 +205,10 @@ export function createGraphStyles(theme: GraphVisualTheme = GRAPH_VISUAL_THEME):
                 'target-arrow-fill': 'hollow',
                 'line-opacity': theme.orderingOpacity,
             },
+        },
+        {
+            selector: 'edge[orderingHidden = 1]',
+            style: { visibility: 'hidden', events: 'no' },
         },
         {
             selector: 'edge.elk-route',

@@ -24,7 +24,7 @@ export function renderGraphView(
 ): void {
     const scene = resolveGraphScene(graphView, snapshot);
     if (!graphView.theme) graphView.refreshTheme?.();
-    renderGraphLegend(graphView.legend, snapshot, graphView.theme, graphView.showResourceDeclarations);
+    renderGraphLegend(graphView.legend, snapshot, graphView.theme, graphView.showResourceDeclarations, graphView.showOrderingDependencies);
 	const elementCount = scene.nodes.length + scene.edges.length;
 	const layoutElementBudget = graphView.layoutElementBudget ?? Number.MAX_SAFE_INTEGER;
 	if (elementCount > layoutElementBudget) {
@@ -67,6 +67,7 @@ export function resolveGraphScene(
     const optionsKey = JSON.stringify([
         graphView.groupsEnabled,
         graphView.showResourceDeclarations ?? true,
+        graphView.showOrderingDependencies ?? true,
         [...graphView.expandedGroupPaths].sort(),
     ]);
     const cached = graphSceneCache.get(graphView);
@@ -74,6 +75,7 @@ export function resolveGraphScene(
     const scene = createGraphScene(snapshot, {
         groupsEnabled: graphView.groupsEnabled,
         showResourceDeclarations: graphView.showResourceDeclarations,
+        showOrderingDependencies: graphView.showOrderingDependencies,
         expandedGroupPaths: graphView.expandedGroupPaths,
     });
     graphSceneCache.set(graphView, { snapshot, optionsKey, scene });
@@ -95,9 +97,15 @@ export function destroyGraph(graphView: GraphViewState): void {
     graphSceneCache.delete(graphView);
 }
 
-export function renderGraphLegend(host: HTMLElement | undefined, snapshot: FrameGraphDebugViewModel, theme = GRAPH_VISUAL_THEME, showResourceDeclarations = true): void {
+export function renderGraphLegend(
+    host: HTMLElement | undefined,
+    snapshot: FrameGraphDebugViewModel,
+    theme = GRAPH_VISUAL_THEME,
+    showResourceDeclarations = true,
+    showOrderingDependencies = true,
+): void {
     if (!host) return;
-    const entries = createGraphLegend(snapshot, theme, showResourceDeclarations);
+    const entries = createGraphLegend(snapshot, theme, showResourceDeclarations, showOrderingDependencies);
     const key = JSON.stringify(entries);
     if (host.dataset.legendKey === key) return;
     host.dataset.legendKey = key;

@@ -307,6 +307,47 @@ export async function checkGraphImprovements(page, output) {
         assert.ok(dialogBounds.x >= 0 && dialogBounds.x + dialogBounds.width <= 391, 'Display fits the narrow panel');
         await page.screenshot({ path: resolve(output, 'custom-390-480-graph-display-improvements.png'), animations: 'disabled' });
         await page.keyboard.press('Escape');
+
+        // Give the selected pass both an ordering-only neighbor and a mixed edge.
+        await page.evaluate(id => {
+            const snapshot = structuredClone(themeQA.snapshot);
+            const { nodes, dependencies } = snapshot.graph;
+            const source = nodes.find(node => node.label === 'Lighting.stage1');
+            const incoming = dependencies.find(edge => edge.toNodeId === id && edge.kind === 'value');
+            dependencies.push({ ...incoming, kind: 'ordering' }, { ...incoming, kind: 'ordering', fromNodeId: source.id });
+            themeQA.inspector.setSnapshot(snapshot);
+        }, target.id);
+        await page.waitForFunction(() => document.querySelector('.zenfg-inspector-graph-canvas')._cyreg.cy.edges('[kind="ordering"]').length === 1);
+        await ready();
+        await button('Zoom in').click();
+        await settle();
+        await display.click();
+        const ordering = button('Ordering dependencies');
+        const beforeToggle = await state();
+        const core = await canvas.evaluateHandle(el => el._cyreg.cy);
+        const checkOrdering = async shown => {
+            assert.equal(await ordering.getAttribute('aria-pressed'), String(shown));
+            assert.equal(await canvas.evaluate((el, original) => el._cyreg.cy === original, core), true);
+            assert.deepEqual(await state(), beforeToggle, 'ordering toggle preserves groups, positions, selection, pan and zoom');
+            const edges = await core.evaluate((cy, id) => {
+                const pure = cy.edges('[kind="ordering"]').first();
+                const mixed = cy.edges('[kind="flow"]').filter(edge => edge.target().id() === id).first();
+                return { pure: pure.visible(), neighborMuted: pure.source().hasClass('semantic-muted'),
+                    mixed: mixed.visible(), hint: mixed.data('tooltip') };
+            }, targetElementId);
+            assert.equal(edges.pure, shown);
+            assert.equal(edges.neighborMuted, !shown, 'Focus follows visible relationships');
+            assert.equal(edges.mixed, true);
+            assert.match(edges.hint, shown ? /Relationships: Value · Ordering\nUnderlying relations: 2/ : /Relationships: Value\nUnderlying relations: 1/);
+        };
+        await checkOrdering(true);
+        await ordering.press('Space'); await settle();
+        await checkOrdering(false);
+        await expectControlsFit('ordering hidden at 390px');
+        await ordering.click(); await settle();
+        await checkOrdering(true);
+        await core.dispose();
+        await page.keyboard.press('Escape');
     } finally {
         if (await input.isVisible()) await input.press('Escape');
         if (await displayDialog.isVisible()) await page.keyboard.press('Escape');

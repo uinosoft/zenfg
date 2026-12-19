@@ -5,6 +5,7 @@ import type { Selection } from './panelTypes.ts';
 
 type GraphControlActions = {
 	onDeclarations(): void;
+	onOrdering(): void;
 	onGroups(): void;
 	onCollapseAll(): void;
 	onFocusRelations(): void;
@@ -19,6 +20,7 @@ type GraphControlState = {
 	readonly snapshot: FrameGraphDebugViewModel | undefined;
 	readonly selected: Selection | undefined;
 	readonly showResourceDeclarations: boolean;
+	readonly showOrderingDependencies: boolean;
 	readonly groupsEnabled: boolean;
 	readonly expandedGroupPaths: ReadonlySet<string>;
 	readonly focusRelations: boolean;
@@ -33,6 +35,8 @@ export class GraphControls {
 	private readonly displayButton = document.createElement('button');
 	private readonly displayPopover = document.createElement('div');
 	private readonly declarationsButton: HTMLButtonElement;
+	private readonly orderingButton: HTMLButtonElement;
+	private readonly orderingStatus = document.createElement('span');
 	private readonly groupsButton: HTMLButtonElement;
 	private readonly collapseGroupsButton: HTMLButtonElement;
 	private readonly focusButton: HTMLButtonElement;
@@ -74,6 +78,10 @@ export class GraphControls {
 		this.groupButton.hidden = true;
 		this.displayButton.type = 'button';
 		setPanelButtonContent(this.displayButton, 'display', 'Display');
+		this.orderingStatus.className = 'zenfg-inspector-ordering-status';
+		this.orderingStatus.textContent = 'Ordering hidden';
+		this.orderingStatus.hidden = true;
+		this.displayButton.append(this.orderingStatus);
 		this.displayButton.append(createPanelIcon('chevron-down'));
 		this.displayButton.title = 'Graph display options';
 		this.displayButton.setAttribute('aria-haspopup', 'dialog');
@@ -89,7 +97,9 @@ export class GraphControls {
 		heading.textContent = 'Display';
 		this.declarationsButton = createToolbarButton('Declarations', 'Show resource declaration nodes', actions.onDeclarations);
 		this.groupsButton = createToolbarButton('Groups', 'Toggle diagnostic group projection', actions.onGroups);
-		for (const button of [this.declarationsButton, this.groupsButton]) {
+		this.orderingButton = createToolbarButton('Ordering dependencies', 'Ordering dependencies', actions.onOrdering);
+		this.orderingButton.title = 'Show ordering dependencies in the graph';
+		for (const button of [this.declarationsButton, this.groupsButton, this.orderingButton]) {
 			const check = createPanelIcon('check');
 			check.classList.add('zenfg-inspector-graph-display-check');
 			button.append(check);
@@ -98,7 +108,7 @@ export class GraphControls {
 			actions.onCollapseAll();
 			this.setDisplayOpen(false, true);
 		});
-		this.displayPopover.append(heading, this.declarationsButton, this.groupsButton, this.collapseGroupsButton);
+		this.displayPopover.append(heading, this.declarationsButton, this.groupsButton, this.orderingButton, this.collapseGroupsButton);
 		actionControls.append(this.focusButton, this.groupButton, this.displayButton, this.displayPopover);
 		this.toolbar.append(actionControls);
 
@@ -131,6 +141,12 @@ export class GraphControls {
 		this.declarationsButton.disabled = !hasCapture;
 		this.declarationsButton.classList.toggle('active', state.showResourceDeclarations);
 		this.declarationsButton.setAttribute('aria-pressed', String(state.showResourceDeclarations));
+		this.orderingButton.disabled = !hasCapture;
+		this.orderingButton.classList.toggle('active', state.showOrderingDependencies);
+		this.orderingButton.setAttribute('aria-pressed', String(state.showOrderingDependencies));
+		this.orderingStatus.hidden = !hasCapture || state.showOrderingDependencies;
+		this.displayButton.title = this.orderingStatus.hidden ? 'Graph display options' : 'Graph display options · Ordering dependencies hidden';
+		this.displayButton.setAttribute('aria-description', this.orderingStatus.hidden ? 'Graph display options' : 'Ordering dependencies hidden');
 		const hasGroups = Boolean(state.snapshot?.debugGroups.length);
 		this.groupsButton.hidden = !hasGroups;
 		this.collapseGroupsButton.hidden = !hasGroups;

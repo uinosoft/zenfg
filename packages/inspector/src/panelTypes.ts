@@ -32,6 +32,7 @@ export type GraphViewState = {
 	readonly layoutElementBudget?: number;
     groupsEnabled: boolean;
     showResourceDeclarations?: boolean;
+    showOrderingDependencies?: boolean;
     focusRelations?: boolean;
     onViewportChange?: (zoom: number) => void;
     readonly expandedGroupPaths: Set<string>;
