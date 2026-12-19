@@ -151,7 +151,7 @@ function groupRow(panel: FrameGraphInspector, label: string): HTMLElement {
 }
 
 
-test('Declarations preserves selection and projection across toggles, views and captures', () => {
+test('Declarations keeps selection within a snapshot and only the display preference across captures', () => {
     const source = fixture();
     const env = mount(source, 1, true);
     try {
@@ -187,13 +187,16 @@ test('Declarations preserves selection and projection across toggles, views and 
         tab(env.panel, 'Resources').click();
         assert.match(env.panel.dom.querySelector('.zenfg-inspector-inspector > header strong')!.textContent!, new RegExp(resource.label!));
         tab(env.panel, 'Graph').click();
+        env.graph.anchorElementIdOnNextRender = 'old-anchor';
         env.panel.setSnapshot({ ...source, capture: { ...source.capture, frameIndex: 42 } });
+        assert.equal(env.graph.anchorElementIdOnNextRender, undefined);
+        assert.equal(internal.selected, undefined);
         assert.equal(env.graph.showResourceDeclarations, false);
         assert.equal(control.getAttribute('aria-pressed'), 'false');
         control.click();
         assert.equal(control.getAttribute('aria-pressed'), 'true');
         assert.deepEqual(resolveGraphScene(env.graph, vm), shown);
-        assert.deepEqual(internal.selected, selection);
+        assert.equal(internal.selected, undefined);
     } finally { env.close(); }
 });
 

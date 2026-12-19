@@ -20,7 +20,7 @@ import {
 	renderGraphLegend,
 } from './panelGraphView.ts';
 import { graphGroupElementId, selectionKey } from './panelGraphScene.ts';
-import { resolveNodeSelection, selectionExists } from './panelSelection.ts';
+import { selectionExists } from './panelSelection.ts';
 import type { GraphViewState, Selection, WorkbenchTab } from './panelTypes.ts';
 import { ensureFrameGraphInspectorStyles } from './styles.ts';
 import { sameSelection, writeClipboardText, type WorkbenchCallbacks } from './panelWorkbenchHelpers.ts';
@@ -73,6 +73,8 @@ const DEFAULT_BRANDING = 'ZenFG Inspector';
  *
  * @remarks The constructor creates, but does not append, {@link dom}. Use
  * {@link mountFrameGraphInspector} for the common append-and-return workflow.
+ * Loading a snapshot clears the selection, trace history, and pass group scope
+ * while keeping the active view and display preferences.
  * Async capture, import, and clipboard failures are reported in the UI. Call
  * {@link destroy} when the controller is no longer needed.
  *
@@ -465,15 +467,16 @@ export class FrameGraphInspector {
 		this.graphView.fitOnNextRender = true;
 		this.graphView.captureRevision = (this.graphView.captureRevision ?? 0) + 1;
 		this.graphView.revealOnNextRender = undefined;
+		this.graphView.anchorElementIdOnNextRender = undefined;
 		this.graphView.renderer?.cancelReveal?.();
+		// IDs can refer to different objects in the next snapshot.
+		this.selected = undefined;
 		this.hovered = undefined;
 		this.initialAutoCaptureAttempted = true;
 		this.statusMessage = undefined;
 		this.statusTone = 'neutral';
-		if (this.selected?.kind === 'node' || this.selected?.kind === 'culled') this.selected = resolveNodeSelection(viewModel, this.selected.id);
-		else if (this.selected && !selectionExists(viewModel, this.selected)) this.selected = undefined;
 		this.updateGraphControls();
-		this.workbench.setSnapshot(viewModel, this.selected);
+		this.workbench.setSnapshot(viewModel);
 		this.updateCaptureActions();
 	}
 

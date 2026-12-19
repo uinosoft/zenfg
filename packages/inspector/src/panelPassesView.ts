@@ -151,9 +151,10 @@ export class PassesView {
 	setSnapshot(snapshot: FrameGraphDebugViewModel): void {
 		const active = this.root.ownerDocument.activeElement;
 		const focusFromGroups = active === this.groupsButton || this.groupToolbar.contains(active) || this.groupsPane.contains(active);
+		// Changing the timing source in Overview also refreshes this view with the same model.
+		if (this.snapshot !== snapshot) this.groupScopeId = undefined;
 		this.snapshot = snapshot;
 		this.timingSource.initialize(snapshot);
-		if (this.groupScopeId && !snapshot.groupById.has(this.groupScopeId)) this.groupScopeId = undefined;
 		if (snapshot.debugGroups.length === 0 && this.subview === 'groups') this.subview = 'list';
 		this.groupsButton.disabled = snapshot.debugGroups.length === 0;
 		for (const path of this.collapsedGroups) if (!snapshot.groupByPathKey.has(path)) this.collapsedGroups.delete(path);

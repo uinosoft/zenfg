@@ -113,17 +113,20 @@ test('Graph search keyboard navigation retains input focus, reveals the active r
 	assert.equal(document.activeElement, env.toggle);
 });
 
-test('Graph search preserves the query and active semantic result across a capture and resets a removed result', (t) => {
+test('Graph search keeps the query and clears the active result even when the new snapshot reuses its ID', (t) => {
 	const source = namedNodes(['Pass one', 'Pass two', 'Pass three']);
 	const env = mount(source); t.after(env.close);
 	env.query('Pass');
 	env.key('ArrowDown'); env.key('ArrowDown');
+	assert.equal(env.input.getAttribute('aria-activedescendant'), env.rows()[1]!.id);
 	const updated = { ...source, graph: { ...source.graph, nodes: source.graph.nodes.map((node) => node.id === 'node:1' ? { ...node, label: 'Pass two updated' } : node) } };
 	env.view.setSnapshot(createDebugViewModel(updated));
 	assert.equal(env.input.value, 'Pass');
-	assert.equal(env.rows()[1]!.getAttribute('aria-selected'), 'true');
-	assert.equal(env.input.getAttribute('aria-activedescendant'), env.rows()[1]!.id);
+	assert.equal(document.activeElement, env.input);
+	assert.equal(env.rows()[1]!.getAttribute('aria-selected'), 'false');
+	assert.equal(env.input.hasAttribute('aria-activedescendant'), false);
 	assert.match(env.rows()[1]!.textContent!, /Pass two updated/);
+	env.key('ArrowDown'); env.key('ArrowDown');
 	env.view.setSnapshot(createDebugViewModel({ ...updated, graph: { ...updated.graph, nodes: updated.graph.nodes.filter((node) => node.id !== 'node:1') } }));
 	assert.equal(env.input.hasAttribute('aria-activedescendant'), false);
 	env.key('Enter');

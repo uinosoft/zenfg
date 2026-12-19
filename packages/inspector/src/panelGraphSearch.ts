@@ -61,7 +61,7 @@ export class GraphSearch {
 		this.results.setAttribute('role', 'listbox');
 		this.results.setAttribute('aria-label', 'Graph search results');
 		this.results.hidden = true;
-		this.input.addEventListener('input', () => this.render(true));
+		this.input.addEventListener('input', () => this.render());
 		this.root.addEventListener('keydown', (event) => {
 			if (this.popover.hidden) return;
 			if (event.key === 'Escape') {
@@ -142,8 +142,7 @@ export class GraphSearch {
 		];
 	}
 
-	private render(resetActive = false): void {
-		const activeEntry = resetActive ? undefined : this.matches[this.activeIndex];
+	private render(): void {
 		const query = this.input.value.trim().toLocaleLowerCase();
 		this.results.replaceChildren();
 		this.results.hidden = !query;
@@ -181,7 +180,7 @@ export class GraphSearch {
 			button.addEventListener('click', () => this.reveal(entry));
 			this.results.append(button);
 		}
-		this.setActive(activeEntry ? this.matches.findIndex((entry) => sameSelection(entry.selection, activeEntry.selection)) : -1);
+		this.setActive(-1);
 	}
 
 	private setActive(index: number, scroll = false): void {
@@ -212,9 +211,4 @@ function matchScore(entry: SearchEntry, query: string): number {
 	if (label.startsWith(query) || id.startsWith(query)) return 1;
 	if (label.includes(query) || id.includes(query)) return 2;
 	return entry.text.toLocaleLowerCase().includes(query) ? 3 : Number.POSITIVE_INFINITY;
-}
-
-function sameSelection(a: SearchSelection, b: SearchSelection): boolean {
-	return a.kind === b.kind && (a.kind === 'group' ? a.pathKey === (b as typeof a).pathKey
-		: a.kind === 'root' ? a.key === (b as typeof a).key : a.id === (b as typeof a).id);
 }

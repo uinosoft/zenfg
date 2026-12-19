@@ -226,7 +226,7 @@ test('culled passes expose their reason while preserving selection and retained 
 	assert.equal(element<HTMLSelectElement>(view.root, '[aria-label="Sort passes"]').value, 'time');
 });
 
-test('group pass scope uses identity and descendants, combines filters and survives renamed captures', t => {
+test('group pass scope includes descendants and resets independently of filters and sorting on a new capture', t => {
 	const { view } = mount(t); const source = withCpu();
 	const scoped: FrameGraphSnapshot = { ...source, graph: { ...source.graph,
 		groups: [...source.graph.groups, { id: 'group:other', label: 'PostFX' }],
@@ -244,10 +244,15 @@ test('group pass scope uses identity and descendants, combines filters and survi
 	search(view, 'present'); assert.equal(rows(view).length, 1); search(view, '');
 	button(view.root, 'Group Hierarchy').click(); button(view.root, 'View passes in group Main / PostFX').click();
 	assert.deepEqual(rows(view).map(row => row.dataset.selectionKey), ['node:node:present'], 'same-named group outside the selected canonical subtree is excluded');
+	search(view, 'scene');
+	assert.equal(rows(view).length, 0);
 	view.setSnapshot(createDebugViewModel({ ...scoped, graph: { ...scoped.graph,
 		groups: scoped.graph.groups.map(group => group.id === 'group:postfx' ? { ...group, label: 'Renamed' } : group),
 	} }));
-	assert.match(element(view.root, '.zenfg-inspector-pass-scope').textContent!, /Main \/ Renamed/);
+	assert.equal(element(view.root, '.zenfg-inspector-pass-scope').hidden, true);
+	assert.deepEqual(rows(view).map(row => row.dataset.selectionKey), ['node:node:scene']);
+	assert.equal(element<HTMLSelectElement>(view.root, '[aria-label="Sort passes"]').value, 'time');
+	button(view.root, 'Group Hierarchy').click(); button(view.root, 'View passes in group Main / Renamed').click();
 	assert.equal(rows(view).length, 1);
 	view.reveal({ kind: 'node', id: 'node:external' });
 	assert.equal(element(view.root, '.zenfg-inspector-pass-scope').hidden, true); assert.equal(rows(view).length, 4);

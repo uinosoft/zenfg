@@ -254,20 +254,22 @@ export class FrameGraphDebugWorkbench {
 		});
 	}
 
-	setSnapshot(snapshot: FrameGraphDebugViewModel, selected: Selection | undefined): void {
+	setSnapshot(snapshot: FrameGraphDebugViewModel): void {
 		this.timingSource.initialize(snapshot);
 		this.hasSnapshot = true;
 		this.snapshot = snapshot;
-		this.selected = selected;
+		this.selected = undefined;
 		this.hovered = undefined;
 		for (const tab of this.views.keys()) this.dirtyViews.add(tab);
 		this.renderDiagnosticBadge(snapshot);
 		this.graphSearch.setSnapshot(snapshot);
-		this.inspector.setSnapshot(snapshot);
-		this.inspector.setSelection(selected, false);
 		this.emptyHost.hidden = true;
 		this.ensureActiveView();
+		this.inspector.setSnapshot(snapshot);
 		this.updateActiveTab();
+		if (this.root.ownerDocument.activeElement === this.inspectorOpenButton) {
+			this.tabButtons.get(this.activeTab)?.focus({ preventScroll: true });
+		}
 		this.updateWorkspaceState();
 		if (this.activeTab === 'graph') this.renderGraph();
 	}

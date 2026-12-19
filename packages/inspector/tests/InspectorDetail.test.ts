@@ -99,6 +99,10 @@ test('details start closed, clear disappeared selections, and cache canonical Ra
 		button(view.root, 'Raw').click();
 		assert.strictEqual(view.root.querySelector('.zenfg-inspector-raw-view'), raw);
 		view.setSnapshot(createDebugViewModel(fixture()));
+		assert.equal(view.isOpen, false);
+		assert.equal(view.root.querySelector('.zenfg-inspector-raw-view'), null);
+		view.setSelection({ kind: 'node', id: 'node:scene' });
+		assert.ok(view.root.querySelector('.zenfg-inspector-raw-view'));
 		assert.notStrictEqual(view.root.querySelector('.zenfg-inspector-raw-view'), raw);
 		view.setSelection(undefined);
 		assert.equal(view.isOpen, false);
@@ -144,6 +148,8 @@ test('Summary differentiates missing, partial, zero and opaque timing and presen
 		assert.match(view.root.textContent!, /Not collected/);
 		assert.doesNotMatch(view.root.textContent!, /0\.000 ms/);
 		view.setSnapshot(createDebugViewModel({ ...source, timings: { cpu: { status: 'unavailable', reason: 'not-requested' }, gpu: { status: 'available', frameSpanMicros: 10, nodes: [{ nodeId: 'node:scene', durationMicros: 0 }] } } }));
+		assert.equal(view.isOpen, false);
+		view.setSelection({ kind: 'group', pathKey: unavailable.debugGroups[0]!.pathKey });
 		assert.match(view.root.querySelector('.zenfg-inspector-detail-metrics')!.textContent!, /Partial.*1\/2 timed/);
 		assert.match(view.root.textContent!, /0\.000 ms/);
 		view.setSelection({ kind: 'node', id: 'node:external' });
@@ -302,6 +308,8 @@ test('trace back follows multiple hops and discards history on independent selec
 		assert.equal(back(), null);
 		follow();
 		view.setSnapshot(createDebugViewModel(fixture()));
+		assert.equal(view.isOpen, false);
+		view.setSelection({ kind: 'node', id: 'node:scene' });
 		assert.equal(back(), null);
 		follow();
 		view.setSelection({ kind: 'culled', id: 'node:unused' });
@@ -348,6 +356,7 @@ test('Summary auxiliary section preferences survive capture refresh, tab switche
 		assert.equal(section().open, false);
 		section().open = true;
 		view.setSnapshot(createDebugViewModel(fixture()));
+		view.setSelection({ kind: 'node', id: 'node:scene' });
 		assert.equal(section().open, true);
 		button(view.root, 'Raw').click();
 		button(view.root, 'Summary').click();
@@ -358,6 +367,7 @@ test('Summary auxiliary section preferences survive capture refresh, tab switche
 		assert.equal(section().open, true);
 		section().open = false;
 		view.setSnapshot(createDebugViewModel(fixture()));
+		view.setSelection({ kind: 'node', id: 'node:scene' });
 		assert.equal(section().open, false);
 	} finally { window.close(); }
 });
@@ -444,11 +454,13 @@ test('resource details offer Memory navigation only for transients and distingui
 			allocationReport: { status: 'unavailable', reason: 'not-requested' },
 		}, graph: { ...source.graph, resources: source.graph.resources.map((resource) => ({ ...resource, allocationId: undefined })) } };
 		view.setSnapshot(createDebugViewModel(unavailable));
+		view.setSelection({ kind: 'resource', id: 'resource:unused-data' });
 		assert.match(view.root.textContent!, /AllocationUnavailable · allocation report not captured/);
 		assert.doesNotMatch(view.root.textContent!, /AllocationUnallocated/);
 		view.setSnapshot(createDebugViewModel({ ...unavailable, graph: { ...unavailable.graph,
 			resources: unavailable.graph.resources.map((resource) => resource.id === 'resource:unused-data' ? { ...resource, origin: 'imported', initialContents: 'defined' } : resource),
 		} }));
+		view.setSelection({ kind: 'resource', id: 'resource:unused-data' });
 		assert.match(view.root.textContent!, /Not applicable · externally owned resource/);
 		assert.doesNotMatch(view.root.textContent!, /Locate in Memory/);
 	} finally { window.close(); }
@@ -519,7 +531,8 @@ test('Memory location is available for transient resources and explicitly alloca
 		view.setSnapshot(createDebugViewModel(source)); view.setSelection(selection); assert.equal(memoryAction(), undefined);
 		for (const origin of ['imported', 'surface'] as const) {
 			const assigned: FrameGraphSnapshot = { ...source, graph: { ...source.graph, resources: source.graph.resources.map(resource => resource.id === selection.id ? { ...resource, origin, allocationId: 'allocation:texture-0' } : resource) } };
-			view.setSnapshot(createDebugViewModel(assigned)); const locate = memoryAction(); assert.ok(locate); locate.click();
+			view.setSnapshot(createDebugViewModel(assigned)); view.setSelection(selection);
+			const locate = memoryAction(); assert.ok(locate); locate.click();
 		}
 		assert.deepEqual(calls, [[selection, 'memory'], [selection, 'memory']]);
 		view.setSnapshot(createDebugViewModel(source)); view.setSelection({ kind: 'resource', id: 'resource:unused-data' }); assert.ok(memoryAction());
