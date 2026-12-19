@@ -308,7 +308,7 @@ export async function checkGraphImprovements(page, output) {
         await page.screenshot({ path: resolve(output, 'custom-390-480-graph-display-improvements.png'), animations: 'disabled' });
         await page.keyboard.press('Escape');
 
-        // Give the selected pass both an ordering-only neighbor and a mixed edge.
+        // Give the target pass both an ordering-only neighbor and a mixed edge.
         await page.evaluate(id => {
             const snapshot = structuredClone(themeQA.snapshot);
             const { nodes, dependencies } = snapshot.graph;
@@ -319,6 +319,15 @@ export async function checkGraphImprovements(page, output) {
         }, target.id);
         await page.waitForFunction(() => document.querySelector('.zenfg-inspector-graph-canvas')._cyreg.cy.edges('[kind="ordering"]').length === 1);
         await ready();
+        const refreshed = await state();
+        assert.deepEqual(refreshed.selected, [], 'matching graph IDs do not carry a selection across snapshots');
+        assert.ok(refreshed.positions.some(([id]) => id === targetElementId), 'the expanded group stays open');
+        assert.equal(await focus.isDisabled(), true);
+        await find(target.id);
+        await input.press('Enter');
+        await ready();
+        await closeInspector();
+        if (await focus.getAttribute('aria-pressed') !== 'true') { await focus.click(); await ready(); }
         await button('Zoom in').click();
         await settle();
         await display.click();

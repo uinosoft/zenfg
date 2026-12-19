@@ -124,15 +124,11 @@ export class InspectorView {
 	}
 
 	setSnapshot(snapshot: FrameGraphDebugViewModel): void {
-		if (this.snapshot !== snapshot) {
-			this.rawCache = undefined;
-			this.traceHistory.length = 0;
-		}
 		this.snapshot = snapshot;
-		this.render();
+		this.setSelection(undefined);
 	}
 
-	setSelection(selected: Selection | undefined, reveal = true): void {
+	setSelection(selected: Selection | undefined): void {
 		if (!selected || !this.selected || selectionKey(selected) !== selectionKey(this.selected)) {
 			this.rawCache = undefined;
 			if (!this.traceNavigation) this.traceHistory.length = 0;
@@ -143,7 +139,7 @@ export class InspectorView {
 		}
 		this.selected = selected;
 		if (!selected) this.setOpen(false);
-		else if (reveal && !this.open) {
+		else if (!this.open) {
 			this.setOpen(true);
 			return;
 		}
@@ -193,6 +189,7 @@ export class InspectorView {
 		this.content.replaceChildren();
 		if (!snapshot || !selected) {
 			this.title.textContent = 'Inspector';
+			this.title.removeAttribute('title');
 			const empty = document.createElement('p');
 			empty.className = 'zenfg-inspector-muted';
 			empty.textContent = 'Select a pass, group, resource, allocation, root, culled node, or segment.';

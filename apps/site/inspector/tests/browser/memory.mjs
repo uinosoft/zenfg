@@ -162,12 +162,14 @@ export async function checkMemory(page, output, fullSnapshot) {
         await page.setViewportSize({ width: 390, height: 844 }); await settle();
         await control('resource:scene-color:name').click(); assert.equal(await details.getAttribute('aria-modal'), 'true');
         await close(); assert.equal(await activeKey(), 'resource:scene-color:name', 'drawer closes back to the initiating control');
-        await control('resource:scene-color:name').click(); await setSnapshot(source); await close();
-        assert.equal(await activeKey(), 'resource:scene-color:name', 'drawer refresh preserves the initiating control');
+        await control('resource:scene-color:name').click(); await setSnapshot(source);
+        assert.equal(await details.isVisible(), false, 'refresh closes the drawer even when the resource ID still exists');
+        assert.equal(await activeKey(), 'resource:scene-color:name', 'closing on refresh restores focus to the initiating control');
         await expand('single-0'); await control('resource:single-0:name').click(); await setSnapshot(removed);
         assert.equal(await details.isVisible(), false, 'removing the selected resource closes its drawer');
         assert.equal(await search.evaluate(el => el === document.activeElement), true, 'removed drawer opener returns to search');
-        await setSnapshot(source); await control('resource:shared-a:name').click(); await setSnapshot(single); await close();
+        await setSnapshot(source); await control('resource:shared-a:name').click(); await setSnapshot(single);
+        assert.equal(await details.isVisible(), false);
         assert.equal(await activeKey(), 'resource:shared-a:name', 'Shared to Single keeps the drawer opener');
         await setSnapshot(source);
         await control('resource:scene-color:lifetime').click();

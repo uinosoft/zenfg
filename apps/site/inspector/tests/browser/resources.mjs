@@ -106,7 +106,6 @@ export async function checkResources(page, output, fullSnapshot) {
         assert.match(await accesses.innerText(), /3 declared access records · 2 passes · 1 culled access/);
         const all = accesses.getByRole('button', { name: 'Filter resource accesses: All', exact: true }); await all.press('Enter');
         assert.equal(await all.evaluate(el => document.activeElement === el), true, 'filter refresh retains keyboard focus');
-        await setSnapshot(source); assert.equal(await all.evaluate(el => document.activeElement === el), true);
         assert.deepEqual(await accesses.locator('[data-access-node-id]').evaluateAll(entries => entries.map(entry => entry.dataset.accessNodeId)), ['node:scene', 'node:present', 'node:unused']);
         await checkName(accesses.locator('[data-access-node-id="node:scene"] .zenfg-inspector-object-name'), 'related pass');
         await page.screenshot({ path: resolve(output, 'resources-relations-docked.png'), animations: 'disabled' });
@@ -137,9 +136,12 @@ export async function checkResources(page, output, fullSnapshot) {
         assert.equal(await scrollTop(), before, 'Back restores the detail scroll position');
         await page.setViewportSize({ width: 1277, height: 920 }); await settle();
         assert.equal(await page.getByRole('tab', { name: 'Resources', exact: true }).getAttribute('aria-selected'), 'true', 'tracing keeps the current page');
-        await close();
-
+        await producer.press('Enter');
+        assert.equal(await details.locator('.zenfg-inspector-trace-back').isVisible(), true);
+        await setSnapshot(source);
+        assert.equal(await details.isVisible(), false, 'a new snapshot closes a traced selection with matching IDs');
         await row('imported').locator('.zenfg-inspector-object-name').click();
+        assert.equal(await details.locator('.zenfg-inspector-trace-back').count(), 0, 'the new snapshot starts with no trace history');
         await details.getByRole('tab', { name: 'Summary', exact: true }).click();
         assert.equal(await details.getByRole('button', { name: 'Locate in Memory', exact: true }).count(), 0);
         assert.match(await details.innerText(), /Not applicable · externally owned resource/); await close();

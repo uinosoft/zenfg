@@ -1,4 +1,4 @@
-<!-- translation: {"version":1,"source":"packages/inspector/GUIDE.md","sourceHash":"c1dbfac1bed1bf9816b0ea0f66a9dcf77a25778a37e32c7404189628924ed7b9","state":"ready"} -->
+<!-- translation: {"version":1,"source":"packages/inspector/GUIDE.md","sourceHash":"e26a5856f57c8983d6f63b41789489c644cfbc3395acb878b38c812c66b473c8","state":"ready"} -->
 
 <a id="zenfginspector-usage"></a>
 
@@ -149,7 +149,9 @@ Capture 操作始终同时请求 CPU 和 GPU 计时。数据提供方会收到 `
 
 工作台提供 Overview、Graph、Passes、Resources、Memory 和 Diagnostics 视图，以及所选对象的 Inspector。它支持实时捕获、直接替换 Snapshot、导入文件、支持的旧格式迁移、下载规范文件、复制到剪贴板、筛选、排序、展开分组和图导航。
 
-首次捕获后会打开 Graph，且不选择对象并关闭详情面板。后续捕获若仍包含相同对象，会保留当前视图、筛选条件和选择状态。Pass 选择会根据节点 ID 在保留/裁剪状态之间跟随；若所选对象被移除，则清除选择并关闭详情。这些偏好、分组展开状态和详情宽度仅属于当前 Inspector 实例，不会跨会话保存。
+首次捕获后会打开 Graph，此时没有选中对象，详情面板处于关闭状态。通过 **Capture**、文件导入或 `setSnapshot()` 成功替换快照后，Inspector 会取消对象选择，清空 **Trace** 历史，清除 **View passes** 设置的分组筛选范围，并关闭详情面板。相同的 ID 在下一帧可能指向不同的对象。操作失败或取消时，当前快照、选择、详情和筛选条件均保持不变。
+
+同一 Inspector 实例会保留当前视图、搜索词、列表筛选条件、排序方式、手动选择的 CPU/GPU 计时来源、显示选项和详情面板宽度。路径匹配的分组会保留展开状态。显示 Graph 时，视口会重新适配新快照。
 
 | 视图 | 用途 |
 | --- | --- |
@@ -166,7 +168,7 @@ Overview 和 Pass List 将通道名称单独放在第一行，类型与一份 Re
 
 Pass List 使用独立的 Order 列显示从零开始的保留通道执行顺序；已裁剪通道行显示 —。Overview 没有 Order 列。Pass List 的通道行不显示分组路径，但仍保留分组路径搜索、Group Hierarchy 和完整的分组筛选范围路径。
 
-Group Hierarchy 中的 **View passes** 会打开 Pass List，查看该组及其全部后代组中的通道，同时清除原有的搜索、类型和编译状态筛选，并保留排序方式。筛选范围显示完整分组路径及 **includes subgroups**；通过分组 ID 区分同名分组。此范围可以清除，捕获刷新后若该分组 ID 仍存在则继续保留。**Clear filters**、导航至全部或已裁剪通道，以及显式定位通道都会清除此范围。普通分组选择只打开详情，不改变通道筛选。分组摘要包含后代组，因此不能将父组与子组的汇总值相加。
+Group Hierarchy 中的 **View passes** 会打开 Pass List，查看该组及其全部后代组中的通道，同时清除原有的搜索、类型和编译状态筛选，并保留排序方式。筛选范围显示完整分组路径及 **includes subgroups**。同一快照内通过分组 ID 区分同名分组。加载新快照会清除此范围，即使新快照复用了相同的分组 ID。**Clear filters**、导航至全部或已裁剪通道，以及显式定位通道也会清除此范围。普通分组选择只打开详情，不改变通道筛选。分组摘要包含后代组，因此不能将父组与子组的汇总值相加。
 
 Diagnostics 会在每种严重级别内部保留捕获顺序；当消息同时引用节点和资源时，会分别提供链接。已裁剪节点的链接与保留节点相同。Diagnostics 标签页显示错误/警告数量。Overview 的 **Capture information** 中可查看来源、帧和捕获时间；未提供时间戳时显示为未知。**Legend** 按钮固定在左下角，可滚动面板在其上方展开，不改变画布尺寸和视口。再次点击按钮、使用面板关闭按钮、按 Escape 或点击面板外部即可关闭。
 图控件也悬浮在画布上。**Search** 打开搜索框，**Escape** 关闭。结果显示对象类型、ID 和可用的分组路径，精确名称和 ID 优先。使用方向键浏览结果，按 Enter 定位当前结果。**Display** 菜单含 Declarations、Groups、Ordering dependencies 和 Collapse All。缩放控件显示当前比例，提供放大/缩小、**100%**、**Fit selection** 和适配整张图的 **Fit**。这些控件会保留选择状态且不会展开分组。选中分组后，可使用明确的 Expand/Collapse 控件或双击手势。

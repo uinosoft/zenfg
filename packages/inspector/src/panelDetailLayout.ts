@@ -69,7 +69,11 @@ export class DetailLayout {
 		if (changed && open) this.previousFocus = this.workspace.ownerDocument.activeElement as HTMLElement | undefined;
 		this.open = open;
 		this.applyGeometry();
-		if (changed && !open) this.restoreFocus();
+		if (changed && !open) {
+			const active = this.workspace.ownerDocument.activeElement;
+			if (!active || active === this.workspace.ownerDocument.body || this.aside.contains(active)
+				|| active === this.divider || active === this.backdrop) this.restoreFocus();
+		}
 	}
 
 	destroy(): void {

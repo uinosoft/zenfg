@@ -12,6 +12,10 @@ packages use independent versions; component tags identify each release.
 
 ## Unreleased
 
+- [Inspector](packages/inspector/GUIDE.md#workbench-behavior) closes the detail
+  pane and clears the selection, **Trace** history and **View passes** group scope
+  when a new Snapshot loads. This prevents reused IDs from selecting a different
+  object. The active view and display preferences persist.
 - [Inspector](packages/inspector/GUIDE.md#reading-groups) separates a group's
   value inputs and outputs from ordering constraints, declarations and output
   roots. Expand a resource in **Relations** to follow a pass, then use **Back**

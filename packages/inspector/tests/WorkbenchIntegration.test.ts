@@ -177,28 +177,108 @@ test('workbench first snapshot opens Graph with no selection or detail panel', (
 	} finally { panel.destroy(); window.close(); }
 });
 
-test('refresh preserves a selected pass by ID across reorder, compile state changes and removal', () => {
+test('each snapshot clears the selected pass across reused IDs, reordering, compile state changes and removal', () => {
 	const window = installDom();
 	const panel = mount();
 	try {
 		panel.setSnapshot(trackedSnapshot('retained'));
 		button(tabs(panel), 'Passes').click();
-		button(element(panel.dom, '.zenfg-inspector-passes-view'), 'Tracked').click();
-		assert.equal(aside(panel).hidden, false);
-		panel.setSnapshot(trackedSnapshot('retained', true));
-		assert.equal(element(aside(panel), 'header strong').textContent, 'Tracked');
-		assert.match(aside(panel).textContent!, /Compile stateRetained/);
-		panel.setSnapshot(trackedSnapshot('culled', true));
-		assert.equal(element(aside(panel), 'header strong').textContent, 'Tracked (culled)');
-		assert.match(aside(panel).textContent!, /no-longer-reachable/);
-		assert.equal(button(tabs(panel), 'Passes').getAttribute('aria-selected'), 'true');
-		panel.setSnapshot(trackedSnapshot('retained'));
-		assert.equal(element(aside(panel), 'header strong').textContent, 'Tracked');
-		panel.setSnapshot(trackedSnapshot('missing'));
-		assert.equal(aside(panel).hidden, true);
-		assert.equal(element<HTMLButtonElement>(panel.dom, '.zenfg-inspector-open-inspector').hidden, true);
-		assert.equal(panel.dom.querySelector('.zenfg-inspector-passes-view tr.selected'), null);
+		const passes = element(panel.dom, '.zenfg-inspector-passes-view');
+		for (const next of [trackedSnapshot('retained', true), trackedSnapshot('culled', true),
+			trackedSnapshot('retained'), trackedSnapshot('missing')]) {
+			button(passes, 'Tracked').click();
+			assert.equal(aside(panel).hidden, false);
+			assert.match(element(aside(panel), 'header strong').textContent!, /^Tracked/);
+			panel.setSnapshot(next);
+			assert.equal(button(tabs(panel), 'Passes').getAttribute('aria-selected'), 'true');
+			assert.equal(aside(panel).hidden, true);
+			assert.equal(element(aside(panel), 'header strong').textContent, 'Inspector');
+			assert.equal(element(panel.dom, '.zenfg-inspector-open-inspector').hidden, true);
+			assert.equal(passes.querySelector('tr.selected'), null);
+		}
 	} finally { panel.destroy(); window.close(); }
+});
+
+test('refresh moves focus from the disappearing Inspector button to the current view tab', () => {
+	const window = installDom();
+	const panel = mount();
+	try {
+		const source = fixture();
+		panel.setSnapshot(source);
+		const tab = button(tabs(panel), 'Passes');
+		tab.click();
+		button(element(panel.dom, '.zenfg-inspector-passes-view'), 'scene').click();
+		element<HTMLButtonElement>(aside(panel), '.zenfg-inspector-inspector-close').click();
+		const reopen = element<HTMLButtonElement>(panel.dom, '.zenfg-inspector-open-inspector');
+		assert.equal(reopen.hidden, false);
+		reopen.focus();
+		panel.setSnapshot(source);
+		assert.equal(reopen.hidden, true);
+		assert.equal(document.activeElement === tab, true);
+	} finally { panel.destroy(); window.close(); }
+});
+
+test('only successful snapshot replacements clear selection, trace history and the inactive Passes scope', async () => {
+	const window = installDom();
+	const panel = mount();
+	const outside = document.createElement('input');
+	document.body.append(outside);
+	try {
+		const source = fixture();
+		const file = (text: string) => new window.File([text], 'frame.json') as unknown as File;
+		panel.setSnapshot(source);
+		const passes = element(panel.dom, '.zenfg-inspector-passes-view');
+		const scope = element(passes, '.zenfg-inspector-pass-scope');
+		const traceBack = () => aside(panel).querySelector('.zenfg-inspector-trace-back');
+		const traceFromGroup = () => {
+			button(tabs(panel), 'Passes').click();
+			button(passes, 'Group Hierarchy').click();
+			element<HTMLButtonElement>(passes, '[aria-label="View passes in group Main / PostFX"]').click();
+			button(passes, 'present').click();
+			button(aside(panel), 'Relations').click();
+			const trace = element(aside(panel), '.zenfg-inspector-resource-trace');
+			element(trace, 'summary').click();
+			element<HTMLButtonElement>(trace, 'button').click();
+			assert.ok(traceBack());
+			assert.equal(scope.hidden, false);
+		};
+		traceFromGroup();
+		assert.throws(() => panel.setSnapshot({} as FrameGraphSnapshot));
+		await panel.importSnapshot(file('{'));
+		panel.setCaptureSnapshotProvider(() => undefined);
+		await panel.captureSnapshot();
+		let finish!: (snapshot: FrameGraphSnapshot) => void;
+		panel.setCaptureSnapshotProvider(() => new Promise<FrameGraphSnapshot>(resolve => { finish = resolve; }));
+		const pending = panel.captureSnapshot();
+		panel.setCaptureSnapshotProvider(() => source);
+		finish(source);
+		await pending;
+		assert.equal(aside(panel).hidden, false);
+		assert.equal(element(aside(panel), 'header strong').textContent, 'scene');
+		assert.ok(traceBack());
+		assert.equal(scope.hidden, false);
+
+		const replacements = [
+			() => panel.captureSnapshot(),
+			() => panel.importSnapshot(file(JSON.stringify(source))),
+			() => panel.setSnapshot(source),
+		];
+		for (const [index, replace] of replacements.entries()) {
+			if (index > 0) traceFromGroup();
+			button(tabs(panel), 'Resources').click();
+			outside.focus();
+			await replace();
+			assert.equal(document.activeElement === outside, true);
+			assert.equal(button(tabs(panel), 'Resources').getAttribute('aria-selected'), 'true');
+			assert.equal(aside(panel).hidden, true);
+			assert.equal(element(panel.dom, '.zenfg-inspector-open-inspector').hidden, true);
+			button(tabs(panel), 'Passes').click();
+			assert.equal(scope.hidden, true);
+			assert.equal(passes.querySelectorAll('.zenfg-inspector-pass-table tr[data-selection-key]').length, 4);
+			button(passes, 'scene').click();
+			assert.equal(traceBack(), null);
+		}
+	} finally { panel.destroy(); outside.remove(); window.close(); }
 });
 
 test('Overview uses full width while retaining selection and detail open preference', () => {

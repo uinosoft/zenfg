@@ -141,9 +141,6 @@ export async function checkWorkbenchPanels(page, output, fullSnapshot, aliasSnap
         const groupScope = passes.locator('.zenfg-inspector-pass-scope');
         assert.match(await groupScope.innerText(), /Branch A \/ Same.*includes subgroups/s);
         assert.equal(await passRows.count(), 4, 'group scope contains descendants and culled passes');
-        await setSnapshot(analysis);
-        assert.equal(await groupScope.isVisible(), true, 'group scope survives capture refresh');
-        assert.equal(await passRows.count(), 4);
         await searchPasses.fill('mesh.directional-shadow.depth.1');
         await groupScope.getByRole('button', { name: 'Clear group scope', exact: true }).press('Enter');
         assert.equal(await searchPasses.inputValue(), 'mesh.directional-shadow.depth.1', 'clearing scope leaves ordinary filters intact');
@@ -152,8 +149,21 @@ export async function checkWorkbenchPanels(page, output, fullSnapshot, aliasSnap
         await passes.getByRole('button', { name: 'View passes in group Branch B / Same', exact: true }).press('Enter');
         assert.equal(await passRows.count(), 1, 'identically named groups use their distinct paths and IDs');
         assert.equal(await passRows.first().getAttribute('data-selection-key'), 'node:node:pass-analysis:2');
-        await groupScope.getByRole('button', { name: 'Clear group scope', exact: true }).click();
+        await passStatus.selectOption('retained');
         await sortPasses.selectOption('time');
+        await passRows.first().locator('.zenfg-inspector-pass-name').press('Enter');
+        assert.equal(await details.isVisible(), true);
+        await searchPasses.focus();
+        await setSnapshot(analysis);
+        assert.equal(await groupScope.isVisible(), false, 'a new snapshot clears the group scope even when group IDs match');
+        assert.equal(await details.isVisible(), false);
+        assert.equal(await passTable.locator('tr.selected').count(), 0, 'matching pass IDs do not restore the selection');
+        assert.equal(await searchPasses.evaluate(el => el === document.activeElement), true, 'closing the dock leaves focus in the search field');
+        assert.equal(await passStatus.inputValue(), 'retained');
+        assert.equal(await sortPasses.inputValue(), 'time');
+        assert.equal(await sourceButton('GPU').getAttribute('aria-pressed'), 'true');
+        assert.equal(await passRows.count(), 6, 'all retained passes are visible across groups');
+        await passes.getByRole('button', { name: 'Clear filters', exact: true }).click();
         for (const width of [1877, 1277, 800, 390, 320]) {
             await page.setViewportSize({ width, height: 844 });
             await settle();

@@ -176,11 +176,16 @@ download, clipboard copy, filtering, sorting, group expansion, and graph
 navigation.
 
 The first capture opens Graph with no selection and the detail pane closed.
-Subsequent captures preserve the current view, filters, and selection when the
-same object still exists. Pass selection follows the node ID across retained and
-culled states; removing the selected object clears selection and closes details.
-These preferences, group expansion, and detail width belong to the current
-Inspector instance and are not saved across sessions.
+When **Capture**, a file import, or `setSnapshot()` successfully replaces the
+Snapshot, the Inspector clears the selection, **Trace** history and **View passes**
+group scope, and closes the detail pane. An ID can refer to a different object
+in the next frame. Failed or canceled operations leave the current Snapshot and
+its selection, details and filters intact.
+
+Within the same Inspector instance, the active view, search terms, list filters,
+sort order, explicit CPU/GPU timing choice, display options and detail pane width
+persist. Group expansion follows matching paths. Graph fits the new Snapshot
+when displayed.
 
 | View | Purpose |
 | --- | --- |
@@ -210,10 +215,10 @@ path remain available.
 
 **View passes** in Group Hierarchy opens Pass List for that group and all its
 descendants, clears previous search/kind/compile-state filters, and preserves the
-sort. The scope shows the full group path and **includes subgroups**; group IDs
-keep identically named groups distinct. The scope can be cleared and survives a
-capture refresh while that group ID still exists. **Clear filters**, navigation
-to all or culled passes, and explicitly locating a pass clear the scope. Ordinary
+sort. The scope shows the full group path and **includes subgroups**. Group IDs
+distinguish identically named groups within a Snapshot. Loading another Snapshot
+clears the scope, even if it reuses the group ID. **Clear filters**, navigation
+to all or culled passes, and explicitly locating a pass also clear the scope. Ordinary
 group selection opens details without changing the pass filters. Group summaries
 include descendants, so parent and child totals must not be added together.
 

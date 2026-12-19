@@ -1030,7 +1030,8 @@ test('resource navigation replaces selection in Summary without switching views 
     request!.onHover(selectedResource);
     panel.setSnapshot(snapshot);
     assert.equal(request!.hovered, undefined);
-    assert.deepEqual(request!.selected, selectedResource);
+    assert.equal(request!.selected, undefined);
+    assert.equal(request!.fit, true);
     panel.destroy();
     testWindow.close();
 });
@@ -1248,7 +1249,7 @@ test('filters clear-buffer passes, searches labels, and sorts timed passes by GP
 	testWindow.close();
 });
 
-test('keeps active view, filters, Inspector state, and list scroll across selection and capture refresh', () => {
+test('selection keeps list scroll and refresh preserves the active view and filters but clears resource details', () => {
 	const testWindow = installDom();
 	const panel = new FrameGraphInspector();
 	panel.setSnapshot(toSnapshot(createLongCapture(80)));
@@ -1286,8 +1287,12 @@ test('keeps active view, filters, Inspector state, and list scroll across select
 		.find((button) => button.textContent === 'scene-color');
 	assert.ok(sceneResource);
 	sceneResource.click();
-	panel.setSnapshot(toSnapshot(createGroupedCapture()));
 	assert.equal(panel.dom.querySelector('.zenfg-inspector-inspector > header strong')?.textContent, 'scene-color');
+	panel.setSnapshot(toSnapshot(createGroupedCapture()));
+	assert.equal(panel.dom.querySelector('.zenfg-inspector-inspector > header strong')?.textContent, 'Inspector');
+	assert.equal(panel.dom.querySelector<HTMLElement>('.zenfg-inspector-inspector')?.hidden, true);
+	assert.equal(panel.dom.querySelector('.zenfg-inspector-resources-view tr.selected'), null);
+	assert.equal(search.value, 'scene');
 
 	panel.destroy();
 	testWindow.close();
