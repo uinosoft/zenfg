@@ -1,6 +1,7 @@
 import type {
 	FrameGraphDebugAccess,
 	FrameGraphDebugAccessEdge,
+	FrameGraphDebugNode,
 	FrameGraphDebugRoot,
 	FrameGraphDebugResourceRef,
 	FrameGraphDebugViewModel,
@@ -8,6 +9,7 @@ import type {
 import { labelNode, labelResource } from './panelDomHelpers.ts';
 import { createPanelIcon } from './panelIcons.ts';
 import { RawDetailView } from './panelRawView.ts';
+import { createResourceTrace, passDependencies } from './panelResourceTrace.ts';
 import { resolveNodeSelection, resolveSelectedCanonicalDetail } from './panelSelection.ts';
 import type { InspectorTab, Selection, WorkbenchTab } from './panelTypes.ts';
 import type { ResourceAccessMode } from './panelResourcesView.ts';
@@ -29,6 +31,12 @@ import {
 } from './panelWorkbenchHelpers.ts';
 
 type DetailRelation = readonly [label: string, selection: Selection, description?: string];
+type TraceOrigin = {
+	readonly nodeId: string;
+	readonly focusKey: string;
+	readonly scrollTop: number;
+	readonly expanded: ReadonlySet<string>;
+};
 
 function formatAccessFacts(access: FrameGraphDebugAccess, includeMode = true): string {
 	return [
@@ -67,6 +75,8 @@ export class InspectorView {
 	private hoveredLink: HTMLButtonElement | undefined;
 	private rawCache: { readonly snapshot: FrameGraphDebugViewModel; readonly key: string; readonly view: RawDetailView } | undefined;
 	private readonly sectionStates = new Map<string, boolean>();
+	private readonly traceHistory: TraceOrigin[] = [];
+	private traceNavigation: 'forward' | TraceOrigin | undefined;
 
 	constructor(
 		private readonly callbacks: WorkbenchCallbacks,
@@ -113,13 +123,19 @@ export class InspectorView {
 	}
 
 	setSnapshot(snapshot: FrameGraphDebugViewModel): void {
-		if (this.snapshot !== snapshot) this.rawCache = undefined;
+		if (this.snapshot !== snapshot) {
+			this.rawCache = undefined;
+			this.traceHistory.length = 0;
+		}
 		this.snapshot = snapshot;
 		this.render();
 	}
 
 	setSelection(selected: Selection | undefined, reveal = true): void {
-		if (!selected || !this.selected || selectionKey(selected) !== selectionKey(this.selected)) this.rawCache = undefined;
+		if (!selected || !this.selected || selectionKey(selected) !== selectionKey(this.selected)) {
+			this.rawCache = undefined;
+			if (!this.traceNavigation) this.traceHistory.length = 0;
+		}
 		if (selected?.kind === 'resource'
 			&& (this.selected?.kind !== 'resource' || this.selected.id !== selected.id)) {
 			this.activeTab = 'summary'; this.resourceAccessMode = 'all';
@@ -185,6 +201,8 @@ export class InspectorView {
 		this.title.textContent = this.selectionTitle(snapshot, selected);
 		this.title.title = this.title.textContent;
 		if (!this.open) return;
+		const previous = this.traceHistory.at(-1);
+		if (previous) this.content.appendChild(this.traceBackButton(snapshot, previous));
 		if (this.activeTab === 'raw') {
 			const key = selectionKey(selected);
 			if (this.rawCache?.snapshot !== snapshot || this.rawCache.key !== key) {
@@ -200,9 +218,53 @@ export class InspectorView {
 		}
 		// Selecting a relation replaces its button. Keep keyboard focus in the pane.
 		if (restoreFocus) {
-			const target = detailFocus ? [...this.content.querySelectorAll<HTMLElement>('[data-detail-focus]')].find(element => element.dataset.detailFocus === detailFocus) : undefined;
+			const target = detailFocus ? this.focusTarget(detailFocus) : undefined;
 			(target ?? this.tabs.get(this.activeTab))?.focus({ preventScroll: true });
 		}
+	}
+
+	private focusTarget(key: string): HTMLElement | undefined {
+		return [...this.content.querySelectorAll<HTMLElement>('[data-detail-focus]')].find(element => element.dataset.detailFocus === key);
+	}
+
+	private traceBackButton(snapshot: FrameGraphDebugViewModel, previous: TraceOrigin): HTMLButtonElement {
+		const back = document.createElement('button');
+		back.type = 'button';
+		back.className = 'zenfg-inspector-inline-action zenfg-inspector-trace-back';
+		setObjectName(back, `Back to ${this.accessNodeLabel(snapshot, previous.nodeId)}`, previous.nodeId);
+		back.prepend(createPanelIcon('chevron-right'));
+		back.addEventListener('click', () => {
+			this.traceHistory.pop();
+			this.navigateTrace(previous.nodeId, previous);
+		});
+		return back;
+	}
+
+	private traceLink(nodeId: string, other: FrameGraphDebugNode, focusKey: string): HTMLButtonElement {
+		const link = this.createDetailLink(labelNode(other), { kind: 'node', id: other.id }, () => {
+			const open = this.content.querySelectorAll<HTMLDetailsElement>('details[data-trace-key][open]');
+			this.traceHistory.push({
+				nodeId, focusKey, scrollTop: this.content.scrollTop,
+				expanded: new Set([...open].map(trace => trace.dataset.traceKey!)),
+			});
+			this.navigateTrace(other.id);
+		});
+		link.dataset.detailFocus = focusKey;
+		return link;
+	}
+
+	private navigateTrace(nodeId: string, back?: TraceOrigin): void {
+		// Selection synchronously renders the destination. Locate would move the graph or reset filters.
+		this.traceNavigation = back ?? 'forward';
+		this.activeTab = 'relations';
+		try {
+			this.selectRelated({ kind: 'node', id: nodeId });
+		} finally {
+			this.traceNavigation = undefined;
+		}
+		this.content.scrollTop = back?.scrollTop ?? 0;
+		const target = back ? this.focusTarget(back.focusKey) : this.content.querySelector<HTMLElement>('.zenfg-inspector-trace-back');
+		(target ?? this.tabs.get('relations'))?.focus({ preventScroll: true });
 	}
 
 	private selectionTitle(snapshot: FrameGraphDebugViewModel, selection: Selection): string {
@@ -472,9 +534,10 @@ export class InspectorView {
 			case 'node': {
 				const node = snapshot.nodeById.get(selection.id);
 				if (node) {
+					const dependencies = passDependencies(snapshot, node.id);
 					host.append(
-						this.accessRelations('Reads', node.reads),
-						this.accessRelations('Writes', node.writes),
+						this.passAccesses('Reads', node.id, node.reads, dependencies.byResource),
+						this.passAccesses('Writes', node.id, node.writes, dependencies.byResource),
 					);
 					const segment = snapshot.segmentByNodeId.get(node.id);
 					if (segment) host.appendChild(this.relationGroup('Segment', [
@@ -482,13 +545,10 @@ export class InspectorView {
 					]));
 					for (const kind of ['value', 'ordering'] as const) {
 						const relations: DetailRelation[] = [];
-						for (const edge of snapshot.edges) {
-							if (edge.kind !== kind || (edge.fromNodeId !== node.id && edge.toNodeId !== node.id)) continue;
-							const upstream = edge.toNodeId === node.id;
-							const otherId = upstream ? edge.fromNodeId : edge.toNodeId;
-							const other = resolveNodeSelection(snapshot, otherId);
-							if (other) relations.push([this.accessNodeLabel(snapshot, otherId), other,
-								`${upstream ? 'Upstream' : 'Downstream'} · ${resourceLabel(snapshot, edge.resource.id)} · ${kind} dependency`]);
+						for (const edge of dependencies.all) {
+							if (edge.kind !== kind) continue;
+							relations.push([labelNode(edge.other), { kind: 'node', id: edge.other.id },
+								`${edge.upstream ? 'Upstream' : 'Downstream'} · ${resourceLabel(snapshot, edge.resourceId)} · ${kind} dependency`]);
 						}
 						if (relations.length) host.appendChild(this.relationGroup(kind === 'value' ? 'Value dependencies' : 'Ordering dependencies', relations));
 					}
@@ -638,6 +698,36 @@ export class InspectorView {
 		return section;
 	}
 
+	private passAccesses(
+		title: string, nodeId: string, accesses: readonly FrameGraphDebugAccess[],
+		dependencies: ReturnType<typeof passDependencies>['byResource'],
+	): HTMLElement {
+		const section = this.relationSection(title, accesses.length);
+		const byResource = new Map<string, FrameGraphDebugAccess[]>();
+		for (const access of accesses) {
+			const records = byResource.get(access.resource.id) ?? [];
+			records.push(access);
+			byResource.set(access.resource.id, records);
+		}
+		for (const [id, records] of byResource) {
+			const name = labelResource(records[0].resource);
+			const entry = this.relationEntry(name, { kind: 'resource', id });
+			for (const record of records) {
+				const fact = document.createElement('span');
+				fact.className = 'zenfg-inspector-muted';
+				fact.title = record.accessId;
+				fact.textContent = formatAccessFacts(record);
+				entry.append(fact);
+			}
+			const key = JSON.stringify([records[0].mode, id]);
+			const expanded = typeof this.traceNavigation === 'object' && this.traceNavigation.expanded.has(key);
+			entry.append(createResourceTrace(dependencies.get(id) ?? [], name, key, expanded,
+				(other, focusKey) => this.traceLink(nodeId, other, focusKey)));
+			section.append(entry);
+		}
+		return section;
+	}
+
 	private accessRelations(title: string, accesses: readonly FrameGraphDebugAccess[]): HTMLElement {
 		return this.relationGroup(title, accesses.map((access) => [
 			labelResource(access.resource),
@@ -652,20 +742,35 @@ export class InspectorView {
 		]));
 	}
 
-	private relationGroup(title: string, relations: readonly DetailRelation[]): HTMLElement {
+	private relationSection(title: string, count: number): HTMLElement {
 		const section = document.createElement('section');
 		const heading = document.createElement('h3');
-		heading.textContent = `${title} ${relations.length}`;
+		heading.textContent = `${title} ${count}`;
 		section.appendChild(heading);
+		if (!count) {
+			const empty = document.createElement('span');
+			empty.className = 'zenfg-inspector-muted';
+			empty.textContent = 'None';
+			section.appendChild(empty);
+		}
+		return section;
+	}
+
+	private relationEntry(label: string, selection: Selection): HTMLElement {
+		const entry = document.createElement('div');
+		entry.className = 'zenfg-inspector-relation-entry';
+		const links = document.createElement('div');
+		links.className = 'zenfg-inspector-relation-links';
+		links.appendChild(this.createDetailLink(label, selection));
+		if (this.callbacks.onReveal) links.appendChild(this.revealButton(selection, this.primaryPage(selection), true));
+		entry.appendChild(links);
+		return entry;
+	}
+
+	private relationGroup(title: string, relations: readonly DetailRelation[]): HTMLElement {
+		const section = this.relationSection(title, relations.length);
 		for (const [label, selection, description] of relations) {
-			const link = this.createDetailLink(label, selection);
-			const entry = document.createElement('div');
-			entry.className = 'zenfg-inspector-relation-entry';
-			const links = document.createElement('div');
-			links.className = 'zenfg-inspector-relation-links';
-			links.appendChild(link);
-			if (this.callbacks.onReveal) links.appendChild(this.revealButton(selection, this.primaryPage(selection), true));
-			entry.appendChild(links);
+			const entry = this.relationEntry(label, selection);
 			if (description !== undefined) {
 				const metadata = document.createElement('span');
 				metadata.className = 'zenfg-inspector-muted';
@@ -673,12 +778,6 @@ export class InspectorView {
 				entry.appendChild(metadata);
 			}
 			section.appendChild(entry);
-		}
-		if (relations.length === 0) {
-			const empty = document.createElement('span');
-			empty.className = 'zenfg-inspector-muted';
-			empty.textContent = 'None';
-			section.appendChild(empty);
 		}
 		return section;
 	}
@@ -693,8 +792,8 @@ export class InspectorView {
 			{ kind: 'resource', id: resourceId });
 	}
 
-	private createDetailLink(label: string, selection: Selection): HTMLButtonElement {
-		const link = createRelationButton(label, selection, (target) => this.selectRelated(target));
+	private createDetailLink(label: string, selection: Selection, onSelect = () => this.selectRelated(selection)): HTMLButtonElement {
+		const link = createRelationButton(label, selection, onSelect);
 		link.addEventListener('mouseenter', () => {
 			this.hoveredLink = link;
 			this.callbacks.onHover(selection);

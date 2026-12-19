@@ -1,4 +1,4 @@
-<!-- translation: {"version":1,"source":"CHANGELOG.md","sourceHash":"ea974bedaeeaed9794f9b1b757aa626a73b5c7b268d586cc049be76abd8497b1","state":"ready"} -->
+<!-- translation: {"version":1,"source":"CHANGELOG.md","sourceHash":"d0db578cc40d227fb7deebf44c237f8bb8ba075224b17d49dd8a22077cac88d3","state":"ready"} -->
 
 <a id="changelog"></a>
 
@@ -17,6 +17,7 @@
 
 ## 未发布
 
+- [Inspector](packages/inspector/GUIDE.zh-CN.md) 在通道的 **Relations** 中新增 **Trace**。可以追踪资源的直接生产者和消费者，单独查看顺序依赖，并用 **Back** 返回。图视口和筛选条件保持不变。
 - Rust 包 `zenfg` 新增 [`Frame::copy_commands`](crates/zenfg/docs/MIGRATION.zh-CN.md)，用于录制可执行的复制命令。使用它返回的 `CopyPassBuilder` 时，Rust 编译器会拒绝将复制命令与手动访问声明混用。现有 `Frame::copy_pass` 调用继续兼容。
 
 <a id="runtime-and-inspector-031-npm-snapshot-013-rust-snapshot-012---2026-12-14"></a>

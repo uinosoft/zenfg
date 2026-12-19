@@ -183,6 +183,90 @@ test('Relations preserve selection and hover while explicit locate is separate a
 	} finally { window.close(); }
 });
 
+test('pass traces keep all reported value sources, consumers and ordering edges separate by logical ID', () => {
+	const window = installDom();
+	try {
+		const source = fixture();
+		const { nodes, resources, dependencies } = source.graph;
+		const primary = 'resource:scene-color';
+		const second = 'resource:backbuffer';
+		const id = 'node:present';
+		const write = { nodeId: id, resourceId: primary, access: 'texture-color-attachment-write',
+			mode: 'write', contents: 'preserve', producesValue: true } as const;
+		const model = createDebugViewModel({ ...source, graph: { ...source.graph,
+			nodes: [...nodes.map(node => ({ ...node, label: 'pass' })),
+				{ ...nodes[0], id: 'node:next', compileState: { status: 'retained', executionOrder: 3 } }],
+			resources: resources.map(resource => ({ ...resource, label: 'shared' })),
+			accesses: [
+				{ ...write, id: 'a', contents: 'overwrite' }, { ...write, id: 'b' },
+				{ ...write, id: 'c', resourceId: second }, { ...write, id: 'd', resourceId: 'resource:unused-data' },
+			],
+			dependencies: [
+				...dependencies,
+				{ fromNodeId: 'node:external', toNodeId: id, resourceId: primary, kind: 'value' },
+				{ fromNodeId: id, toNodeId: 'node:next', resourceId: primary, kind: 'value' },
+				{ fromNodeId: 'node:scene', toNodeId: id, resourceId: primary, kind: 'ordering' },
+				{ fromNodeId: id, toNodeId: 'node:next', resourceId: second, kind: 'ordering' },
+				{ fromNodeId: 'node:scene', toNodeId: 'node:external', resourceId: primary, kind: 'value' },
+			],
+		} });
+		const selected: Selection[] = [];
+		const view = detailView({ onSelect: selection => selected.push(selection) });
+		view.setSnapshot(model);
+		view.setSelection({ kind: 'node', id });
+		button(view.root, 'Relations').click();
+		const traces = [...view.root.querySelectorAll<HTMLDetailsElement>('.zenfg-inspector-resource-trace')];
+		assert.equal(traces.length, 2);
+		assert.match(view.root.textContent!, /Writes 4.*overwrite.*preserve.*No direct dependencies recorded/);
+		assert.equal(traces[0].querySelector('button'), null, 'closed traces defer link creation');
+		for (const trace of traces) trace.querySelector('summary')!.click();
+		assert.match(traces[0].textContent!, /2 producers · 1 consumer · 1 ordering edge/);
+		assert.equal(traces[0].querySelectorAll('button').length, 4);
+		assert.match(traces[0].textContent!, /Producer · node:scene.*Producer · node:external.*Consumer · node:next.*Ordering · upstream · node:scene/);
+		assert.match(traces[1].textContent!, /Ordering · downstream · node:next/);
+		assert.doesNotMatch(traces[1].textContent!, /producer|consumer/i);
+		traces[0].querySelectorAll('button')[1].click();
+		assert.deepEqual(selected, [{ kind: 'node', id: 'node:external' }]);
+	} finally { window.close(); }
+});
+
+test('trace back follows multiple hops and discards history on independent selections and new captures', () => {
+	const window = installDom();
+	try {
+		const view = detailView({ onSelect: selection => view.setSelection(selection) });
+		view.setSnapshot(createDebugViewModel(fixture()));
+		view.setSelection({ kind: 'node', id: 'node:present' });
+		button(view.root, 'Relations').click();
+		const trace = () => view.root.querySelector<HTMLDetailsElement>('.zenfg-inspector-resource-trace')!;
+		const follow = () => {
+			if (!trace().open) trace().querySelector('summary')!.click();
+			trace().querySelector('button')!.click();
+		};
+		const back = () => view.root.querySelector<HTMLButtonElement>('.zenfg-inspector-trace-back');
+		follow();
+		assert.equal(document.activeElement, back());
+		view.setSelection({ kind: 'node', id: 'node:scene' });
+		assert.ok(back(), 'locating the current pass keeps the return path');
+		follow();
+		button(view.root, 'Raw').click();
+		back()!.click();
+		assert.equal(button(view.root, 'Relations').getAttribute('aria-selected'), 'true');
+		assert.equal(trace().open, true);
+		assert.equal(document.activeElement, trace().querySelector('button'));
+		assert.match(trace().textContent!, /Consumer · node:present/);
+		back()!.click();
+		assert.match(trace().textContent!, /Producer · node:scene/);
+		assert.equal(back(), null);
+		follow();
+		view.setSnapshot(createDebugViewModel(fixture()));
+		assert.equal(back(), null);
+		follow();
+		view.setSelection({ kind: 'culled', id: 'node:unused' });
+		assert.equal(back(), null);
+		assert.equal(trace(), null);
+	} finally { window.close(); }
+});
+
 test('Summary prioritizes identity, measured metrics and related diagnostics before auxiliary facts', () => {
 	const window = installDom();
 	try {
