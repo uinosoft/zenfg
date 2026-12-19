@@ -114,8 +114,8 @@ Resource-pool scopes serve a separate purpose.
   groups before compilation. Each push/with creates a new group. A returned
   `DebugGroupId` cannot be passed back to reopen it; duplicate labels remain
   distinct, and dotted labels are not hierarchical.
-- Resource attribution is captured at registration; a pass captures its group
-  when its `PassBuilder` is created. Cross-group use does not move the declaration
+- Resource attribution is captured at registration. A pass captures its group
+  when its builder is created. Cross-group use does not move the declaration
   or change storage ownership or recording-local handle validity.
 
 ### Bloom grouping adapter
@@ -184,7 +184,9 @@ value.
 | Bind imported native objects | `bind_imported_texture()`, `bind_imported_buffer()` |
 | Select texture subresources | `create_texture_view()` |
 | Record render or compute work | `render_pass()` / `finish_render()`, `compute_pass()` / `finish_compute()` |
-| Record copies or clears | `copy_pass()` with typed copy methods, `clear_buffer()`, `clear_buffers()` |
+| Record executable copies | `copy_commands()` / `finish()` (development version), or `copy_pass()` with typed copy methods |
+| Declare copy accesses for planning | `copy_pass()` |
+| Clear buffers | `clear_buffer()`, `clear_buffers()` |
 | Encode custom graph-owned commands | `command_pass()` / `finish_command()` |
 | Call a renderer that submits itself | `external_submission()` / `finish_external()` |
 | Retain observable values | `mark_present()`, `mark_buffer_root()`, `mark_texture_root()`, `mark_readback()` |
@@ -194,8 +196,14 @@ value.
 | Inspect or manage retained allocations | `resource_pool_stats()`, `create_resource_pool_scope()`, `clear_resource_pool_scope()`, `clear_resource_pool()`, `evict_resource_pool()` |
 | Export Snapshot 1.2 | `snapshot::create_frame_graph_snapshot()` with feature `snapshot` |
 
-Exact signatures, fields, defaults, and structured `FGxxxx` errors are
-documented on [docs.rs](https://docs.rs/zenfg).
+On the development branch, prefer `Frame::copy_commands` for executable
+copies. Its `CopyPassBuilder` records both accesses for each command.
+Call `finish()` once after recording at least one command. An empty pass
+returns `FG1106` at finish. A zero-sized copy still counts as a command.
+See the [upgrade notes][zenfg-migration] for existing callers.
+
+For released versions, [docs.rs](https://docs.rs/zenfg) documents exact
+signatures, fields, defaults and structured `FGxxxx` errors.
 
 ## Key pattern: bind and resolve typed access
 

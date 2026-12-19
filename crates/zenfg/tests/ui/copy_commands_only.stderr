@@ -1,0 +1,17 @@
+error[E0599]: no method named `buffer_copy_dst` found for mutable reference `&mut CopyPassBuilder<'_, '_>` in the current scope
+  --> tests/ui/copy_commands_only.rs:11:21
+   |
+11 |     let _ = chained.buffer_copy_dst(dst, BufferRange::new(4, 4), WriteContents::Overwrite);
+   |                     ^^^^^^^^^^^^^^^ method not found in `&mut CopyPassBuilder<'_, '_>`
+
+error[E0599]: no method named `texture_copy_src` found for mutable reference `&mut CopyPassBuilder<'_, '_>` in the current scope
+  --> tests/ui/copy_commands_only.rs:12:40
+   |
+12 |     let _ = copy.set_side_effect(true).texture_copy_src(texture);
+   |                                        ^^^^^^^^^^^^^^^^ method not found in `&mut CopyPassBuilder<'_, '_>`
+
+error[E0599]: no method named `finish_command` found for struct `CopyPassBuilder<'a, 'frame>` in the current scope
+  --> tests/ui/copy_commands_only.rs:13:10
+   |
+13 |     copy.finish_command(|_| Ok(())).unwrap();
+   |          ^^^^^^^^^^^^^^ method not found in `CopyPassBuilder<'_, '_>`

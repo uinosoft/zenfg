@@ -1,4 +1,4 @@
-<!-- translation: {"version":1,"source":"CHANGELOG.md","sourceHash":"97b269b9732c9d7143ce4b51b334183e2e7ae96eeaffefa8fa76bca6b77240b8","state":"ready"} -->
+<!-- translation: {"version":1,"source":"CHANGELOG.md","sourceHash":"ea974bedaeeaed9794f9b1b757aa626a73b5c7b268d586cc049be76abd8497b1","state":"ready"} -->
 
 <a id="changelog"></a>
 
@@ -16,6 +16,8 @@
 <a id="unreleased"></a>
 
 ## 未发布
+
+- Rust 包 `zenfg` 新增 [`Frame::copy_commands`](crates/zenfg/docs/MIGRATION.zh-CN.md)，用于录制可执行的复制命令。使用它返回的 `CopyPassBuilder` 时，Rust 编译器会拒绝将复制命令与手动访问声明混用。现有 `Frame::copy_pass` 调用继续兼容。
 
 <a id="runtime-and-inspector-031-npm-snapshot-013-rust-snapshot-012---2026-12-14"></a>
 

@@ -36,7 +36,7 @@ fn main() -> Result<(), zenfg::FrameGraphError> {
         render.color_attachment(color, ColorAttachmentOps::clear_store(wgpu::Color::BLACK))?;
     render.finish_render(|_context| Ok(()))?;
 
-    let mut copy = frame.copy_pass("copy color to surface");
+    let mut copy = frame.copy_commands("copy color to surface");
     copy.copy_texture_to_texture(
         TextureCopyLocation::new(color),
         TextureCopyLocation::new(surface),

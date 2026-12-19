@@ -24,7 +24,7 @@ fn main() -> Result<(), zenfg::FrameGraphError> {
     frame.bind_imported_buffer(input, &native_buffer)?;
     let output = frame.create_buffer(BufferDesc::new("copied output", 64))?;
 
-    let mut copy = frame.copy_pass("copy imported input");
+    let mut copy = frame.copy_commands("copy imported input");
     copy.copy_buffer_to_buffer(input, 0, output, 0, 64)?;
     copy.finish()?;
     frame.mark_buffer_root(output, BufferRange::whole(), RootReason::Output)?;

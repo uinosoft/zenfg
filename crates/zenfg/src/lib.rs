@@ -45,9 +45,9 @@ pub use graph::{Frame, FrameGraph};
 pub use ids::{AccessId, AllocationId, DebugGroupId, PassId, ResourceId, ValueId, ViewId};
 pub use pass::{
     AccessMarker, AccessToken, BufferAccessMarker, BufferCopyDst, BufferCopySrc, ColorAttachment,
-    DepthAttachment, IndexBuffer, IndirectBuffer, PassBuilder, SampledTexture, StorageBufferRead,
-    StorageBufferWrite, StorageTextureRead, StorageTextureWrite, TextureAccessMarker,
-    TextureCopyDst, TextureCopySrc, UniformBuffer, VertexBuffer,
+    CopyPassBuilder, DepthAttachment, IndexBuffer, IndirectBuffer, PassBuilder, SampledTexture,
+    StorageBufferRead, StorageBufferWrite, StorageTextureRead, StorageTextureWrite,
+    TextureAccessMarker, TextureCopyDst, TextureCopySrc, UniformBuffer, VertexBuffer,
 };
 pub use report::{
     AccessReport, AllocationReport, CompilationReport, CompilationSummary, CompilationTimings,

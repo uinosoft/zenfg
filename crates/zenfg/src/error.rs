@@ -54,7 +54,8 @@ pub enum FrameGraphError {
     #[error("resource pool scope does not belong to this FrameGraph runtime")]
     ForeignResourcePoolScope,
 
-    /// A [`PassBuilder`](crate::PassBuilder) was dropped without being finished.
+    /// A [`PassBuilder`](crate::PassBuilder) or [`CopyPassBuilder`](crate::CopyPassBuilder)
+    /// was dropped without being finished.
     #[error("pass {pass} ({label}) was dropped without finish()")]
     UnclosedPass {
         /// Identity reserved for the unfinished pass.

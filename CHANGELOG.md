@@ -12,6 +12,11 @@ packages use independent versions; component tags identify each release.
 
 ## Unreleased
 
+- Rust `zenfg` adds [`Frame::copy_commands`](crates/zenfg/docs/MIGRATION.md)
+  for executable copies. Its `CopyPassBuilder` prevents mixing commands
+  with manual access declarations at compile time. Existing `Frame::copy_pass`
+  callers remain compatible.
+
 ## Runtime and Inspector 0.3.1, npm Snapshot 0.1.3, Rust Snapshot 0.1.2 - 2026-12-14
 
 | Package | Version | What changed |
