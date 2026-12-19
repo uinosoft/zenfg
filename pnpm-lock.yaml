@@ -255,7 +255,7 @@ importers:
         specifier: 0.12.0
         version: 0.12.0(typegpu@0.12.5)
       '@zenfg/inspector':
-        specifier: workspace:0.3.1
+        specifier: workspace:0.4.0
         version: link:../../packages/inspector
       '@zenfg/snapshot':
         specifier: workspace:0.1.3

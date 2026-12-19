@@ -12,7 +12,7 @@
 <!-- generated:badges:start -->
 [![@zenfg/inspector published latest version](https://img.shields.io/npm/v/%40zenfg%2Finspector/latest?label=npm)](https://www.npmjs.com/package/@zenfg/inspector)
 [![API Docs (development)](https://img.shields.io/badge/API_docs-development-blue)](https://uinosoft.github.io/zenfg/docs/api/inspector/)
-[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/uinosoft/zenfg/blob/npm/inspector/v0.3.1/LICENSE)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/uinosoft/zenfg/blob/npm/inspector/v0.4.0/LICENSE)
 <!-- generated:badges:end -->
 
 `@zenfg/inspector` is an embeddable, renderer-independent DOM workbench for
@@ -23,7 +23,7 @@ no WebGPU, wgpu, engine, or host-UI dependency.
 
 <!-- generated:installation:start -->
 ```sh
-npm install @zenfg/inspector@0.3.1
+npm install @zenfg/inspector@0.4.0
 ```
 <!-- generated:installation:end -->
 
@@ -104,12 +104,12 @@ Read the [complete Quick Start](./GUIDE.md#quick-start) for imports, caller-owne
 ## Documentation and versions
 
 <!-- generated:documentation:start -->
-The package manifest declares **@zenfg/inspector 0.3.1**. Registry badges show the current published channel, not your installed version.
+The package manifest declares **@zenfg/inspector 0.4.0**. Registry badges show the current published channel, not your installed version.
 
 - Exact installed APIs: follow `package.json` → `exports` → `dist/*.d.ts`; declaration maps point to the included `src/`. Only declared export paths are public.
 - [Online guide (development branch)](https://uinosoft.github.io/zenfg/docs/packages/inspector.html). The site may describe changes newer than this package.
 - [TypeScript API (development branch)](https://uinosoft.github.io/zenfg/docs/api/inspector/).
-- [Source and documentation for this release](https://github.com/uinosoft/zenfg/tree/npm/inspector/v0.3.1/packages/inspector).
+- [Source and documentation for this release](https://github.com/uinosoft/zenfg/tree/npm/inspector/v0.4.0/packages/inspector).
 - Usage contracts are maintained in this package; follow its local guides. Historical source links describe the named release, which may precede current development changes.
 - [Package upgrade notes](./docs/MIGRATION.md).
 - [Plain Markdown documentation index (development branch)](https://uinosoft.github.io/zenfg/docs/llms.txt).

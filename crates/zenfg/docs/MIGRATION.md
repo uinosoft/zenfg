@@ -10,10 +10,14 @@
 Package API versions and Snapshot wire versions are independent. The historical
 changes below apply to the named releases, not to every current integration.
 
-## Executable copy commands (unreleased)
+<a id="executable-copy-commands-unreleased"></a>
 
-For a pass that only records copies, change the entry point and keep the
-same commands and `finish()` call.
+## Executable copy commands in zenfg 0.4.0
+
+To use `Frame::copy_commands`, update the `zenfg` dependency in `Cargo.toml`
+to 0.4.0. Existing `Frame::copy_pass` calls still work. For a pass that only
+records copies, you can switch the entry point and keep the same commands
+and `finish()` call.
 
 ```diff
 -let mut copy = frame.copy_pass("transfer");
@@ -27,11 +31,13 @@ same commands and `finish()` call.
 Manual access declarations and callback finishers fail to compile on this
 builder. If a loop can emit zero commands, skip creating the pass in that
 case. Calling `finish()` without a command returns `FG1106` and preserves
-the error for compilation.
+the error for compilation. A zero-sized copy counts as a command but
+produces no graph value.
 
-`Frame::copy_pass` retains its existing signature and behavior. Keep using
-it for planning graphs that declare accesses by hand. The execution checks
-described below still apply.
+Keep using `Frame::copy_pass` for planning graphs that declare accesses by
+hand. The execution checks described below still apply. The optional
+`snapshot` feature still requires exactly `zenfg-snapshot` 0.1.2 and exports
+Snapshot 1.2.
 
 ## Copy passes in zenfg 0.3.1
 

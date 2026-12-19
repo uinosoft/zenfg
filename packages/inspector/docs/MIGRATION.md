@@ -10,6 +10,19 @@
 Package API versions and Snapshot wire versions are independent. The historical
 changes below apply to the named releases, not to every current integration.
 
+## Replacing a capture in Inspector 0.4.0
+
+An ID can refer to a different pass or resource in the next frame. When
+**Capture**, a file import or `setSnapshot()` successfully loads a Snapshot,
+Inspector clears the selection, closes details and clears **Trace** history
+and the **View passes** group scope. Select the object again in the new
+capture. To inspect a single group, use **Group Hierarchy → View passes**
+again. Failed or canceled operations leave the current investigation intact.
+
+The active view, search terms, ordinary list filters, sorting and display
+preferences persist. Existing capture providers need no changes. Inspector
+still uses `@zenfg/snapshot` 0.1.3 to read Snapshot 1.2.
+
 ## Importing captures in Inspector 0.3.1
 
 Inspector uses `@zenfg/snapshot` 0.1.3. A failed import leaves the current

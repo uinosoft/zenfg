@@ -184,7 +184,7 @@ value.
 | Bind imported native objects | `bind_imported_texture()`, `bind_imported_buffer()` |
 | Select texture subresources | `create_texture_view()` |
 | Record render or compute work | `render_pass()` / `finish_render()`, `compute_pass()` / `finish_compute()` |
-| Record executable copies | `copy_commands()` / `finish()` (development version), or `copy_pass()` with typed copy methods |
+| Record executable copies | `copy_commands()` / `finish()` (since 0.4.0), or `copy_pass()` with typed copy methods |
 | Declare copy accesses for planning | `copy_pass()` |
 | Clear buffers | `clear_buffer()`, `clear_buffers()` |
 | Encode custom graph-owned commands | `command_pass()` / `finish_command()` |
@@ -196,8 +196,8 @@ value.
 | Inspect or manage retained allocations | `resource_pool_stats()`, `create_resource_pool_scope()`, `clear_resource_pool_scope()`, `clear_resource_pool()`, `evict_resource_pool()` |
 | Export Snapshot 1.2 | `snapshot::create_frame_graph_snapshot()` with feature `snapshot` |
 
-On the development branch, prefer `Frame::copy_commands` for executable
-copies. Its `CopyPassBuilder` records both accesses for each command.
+Use `Frame::copy_commands` for executable copies. Its `CopyPassBuilder`
+records the source and destination accesses for each command.
 Call `finish()` once after recording at least one command. An empty pass
 returns `FG1106` at finish. A zero-sized copy still counts as a command.
 See the [upgrade notes][zenfg-migration] for existing callers.

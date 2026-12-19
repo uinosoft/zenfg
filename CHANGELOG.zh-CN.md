@@ -1,4 +1,4 @@
-<!-- translation: {"version":1,"source":"CHANGELOG.md","sourceHash":"1d6f418524252d5d831e2feb5f5c830a3dc08cea1e6a1b47b0d1deefe9e54e31","state":"ready"} -->
+<!-- translation: {"version":1,"source":"CHANGELOG.md","sourceHash":"a833fc7cd2a9a2d2338a310979c0e8ef8afbbfe18ad8640637535ec5a5d68a84","state":"ready"} -->
 
 <a id="changelog"></a>
 
@@ -17,11 +17,22 @@
 
 ## 未发布
 
+<a id="inspector-and-rust-runtime-040---2026-12-19"></a>
+
+## Inspector 与 Rust 运行时 0.4.0 - 2026-12-19
+
+| 包 | 版本 | 发布说明 |
+| --- | --- | --- |
+| `@zenfg/inspector` | 0.4.0 | [依赖追踪与快照导航](docs/releases/npm-inspector-0.4.0.md) |
+| `zenfg` | 0.4.0 | [可执行的复制命令](docs/releases/cargo-zenfg-0.4.0.md) |
+
 - [Inspector](packages/inspector/GUIDE.zh-CN.md#workbench-behavior) 在加载新快照后会关闭详情面板，取消对象选择，清空 **Trace** 历史并清除 **View passes** 设置的分组筛选范围，避免因 ID 复用而选中其他对象。当前视图和显示偏好保持不变。
 - [Inspector](packages/inspector/GUIDE.zh-CN.md#reading-groups) 将分组的值输入、值输出、顺序约束、声明和输出根分开显示。在 **Relations** 中展开资源可追踪相关通道，再用 **Back** 返回分组。
 - [Inspector](packages/inspector/GUIDE.zh-CN.md) 新增 **Display → Ordering dependencies** 开关。顺序依赖边默认可见。隐藏后图布局保持不变，仍可在 **Trace** 中查看顺序依赖详情。
 - [Inspector](packages/inspector/GUIDE.zh-CN.md) 在通道的 **Relations** 中新增 **Trace**。可以追踪资源的直接生产者和消费者，单独查看顺序依赖，并用 **Back** 返回。图视口和筛选条件保持不变。
 - Rust 包 `zenfg` 新增 [`Frame::copy_commands`](crates/zenfg/docs/MIGRATION.zh-CN.md)，用于录制可执行的复制命令。使用它返回的 `CopyPassBuilder` 时，Rust 编译器会拒绝将复制命令与手动访问声明混用。现有 `Frame::copy_pass` 调用继续兼容。
+
+两端运行时继续兼容 Snapshot 1.2。Inspector 仍使用 `@zenfg/snapshot` 0.1.3，Rust 的 `snapshot` 功能仍使用 `zenfg-snapshot` 0.1.2。已集成 `@zenfg/webgpu` 0.3.1 的项目可以单独升级 Inspector。
 
 <a id="runtime-and-inspector-031-npm-snapshot-013-rust-snapshot-012---2026-12-14"></a>
 

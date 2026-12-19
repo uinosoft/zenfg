@@ -1,4 +1,4 @@
-<!-- translation: {"version":1,"source":"crates/zenfg/docs/MIGRATION.md","sourceHash":"20d4589f8b66573222b589b1a693bf5ce3f8bc0028c8376befd48a476628441d","state":"ready"} -->
+<!-- translation: {"version":1,"source":"crates/zenfg/docs/MIGRATION.md","sourceHash":"b0ad54fc114a80b8cc54821eb268c71ef77cdde4482ae9514334848a219732f3","state":"ready"} -->
 
 <!-- generated:language:start -->
 [English][documentation-en] | **简体中文**
@@ -15,9 +15,11 @@
 
 <a id="executable-copy-commands-unreleased"></a>
 
-## 可执行的复制命令（未发布）
+<a id="executable-copy-commands-in-zenfg-040"></a>
 
-如果通道只录制复制命令，切换入口即可，原有命令和 `finish()` 调用都可以保留。
+## zenfg 0.4.0 的可执行复制命令
+
+要使用 `Frame::copy_commands`，请将 `zenfg` 在 `Cargo.toml` 中的依赖版本更新到 0.4.0。现有的 `Frame::copy_pass` 调用仍可正常工作。如果通道只录制复制命令，可以只切换入口，保留原有命令和 `finish()` 调用。
 
 ```diff
 -let mut copy = frame.copy_pass("transfer");
@@ -26,9 +28,9 @@
  copy.finish()?;
 ```
 
-`CopyPassBuilder` 支持缓冲区与纹理之间的全部四种复制方向，并提供 `id()` 和 `set_side_effect()`。每条命令都会自行声明访问。在这个构建器上手动声明访问或通过回调结束通道，都会导致 Rust 编译失败。如果循环可能不产生任何命令，请在这种情况下跳过通道的创建。没有命令时调用 `finish()` 会返回 `FG1106`，随后编译图时也会返回该错误。
+`CopyPassBuilder` 支持缓冲区与纹理之间的全部四种复制方向，并提供 `id()` 和 `set_side_effect()`。每条命令都会自行声明访问。在这个构建器上手动声明访问或通过回调结束通道，都会导致 Rust 编译失败。如果循环可能不产生任何命令，请在这种情况下跳过通道的创建。没有命令时调用 `finish()` 会返回 `FG1106`，随后编译图时也会返回该错误。零尺寸复制仍算作一条命令，但不会在图中产生新值。
 
-`Frame::copy_pass` 保留原有签名和行为。仅用于规划且需要手动声明访问的图可继续使用它。下文所述的执行检查仍然适用。
+仅用于规划且需要手动声明访问的图请继续使用 `Frame::copy_pass`。下文所述的执行检查仍然适用。可选的 `snapshot` 特性仍精确依赖 `zenfg-snapshot` 0.1.2，导出的快照格式仍为 Snapshot 1.2。
 
 <a id="copy-passes-in-zenfg-031"></a>
 

@@ -12,6 +12,13 @@ packages use independent versions; component tags identify each release.
 
 ## Unreleased
 
+## Inspector and Rust runtime 0.4.0 - 2026-12-19
+
+| Package | Version | Release notes |
+| --- | --- | --- |
+| `@zenfg/inspector` | 0.4.0 | [Tracing and snapshot navigation](docs/releases/npm-inspector-0.4.0.md) |
+| `zenfg` | 0.4.0 | [Executable copy commands](docs/releases/cargo-zenfg-0.4.0.md) |
+
 - [Inspector](packages/inspector/GUIDE.md#workbench-behavior) closes the detail
   pane and clears the selection, **Trace** history and **View passes** group scope
   when a new Snapshot loads. This prevents reused IDs from selecting a different
@@ -30,6 +37,11 @@ packages use independent versions; component tags identify each release.
   for executable copies. Its `CopyPassBuilder` prevents mixing commands
   with manual access declarations at compile time. Existing `Frame::copy_pass`
   callers remain compatible.
+
+Snapshot 1.2 remains compatible across both runtimes. Inspector still uses
+`@zenfg/snapshot` 0.1.3, and the Rust `snapshot` feature still uses
+`zenfg-snapshot` 0.1.2. Existing `@zenfg/webgpu` 0.3.1 integrations can
+upgrade Inspector independently.
 
 ## Runtime and Inspector 0.3.1, npm Snapshot 0.1.3, Rust Snapshot 0.1.2 - 2026-12-14
 

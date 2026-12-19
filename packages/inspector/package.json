@@ -1,6 +1,6 @@
 {
   "name": "@zenfg/inspector",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Embeddable Inspector for ZenFG Snapshot files and live captures",
   "type": "module",
   "sideEffects": [
