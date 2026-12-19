@@ -12,6 +12,9 @@ packages use independent versions; component tags identify each release.
 
 ## Unreleased
 
+- [Inspector](packages/inspector/GUIDE.md) adds **Display → Ordering dependencies**.
+  Ordering edges are visible by default. Hiding them preserves the graph layout
+  and keeps ordering details available in **Trace**.
 - [Inspector](packages/inspector/GUIDE.md) adds **Trace** under pass **Relations**.
   Follow a resource's direct producers and consumers, inspect ordering edges
   separately and return with **Back** while keeping the graph viewport and filters.
