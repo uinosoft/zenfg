@@ -1,4 +1,4 @@
-<!-- translation: {"version":1,"source":"packages/inspector/GUIDE.md","sourceHash":"0995c5578f6b92668b46c0b896544b7486a9abe0b8fe0f156a57db5a70e19aec","state":"ready"} -->
+<!-- translation: {"version":1,"source":"packages/inspector/GUIDE.md","sourceHash":"c1dbfac1bed1bf9816b0ea0f66a9dcf77a25778a37e32c7404189628924ed7b9","state":"ready"} -->
 
 <a id="zenfginspector-usage"></a>
 
@@ -226,9 +226,20 @@ Overview 将资源池复用标为累计值：复用/获取计数器覆盖资源�
 
 #### 阅读分组
 
-Frame Flow 在顶层绘制资源输出根。启用 **Groups** 时，资源入口和通道按录制时的分组显示。打开 **Declarations** 可查看资源入口，使用展开控件可浏览捕获的层级。跨组使用时，资源入口仍留在其录制分组内。捕获的边界关系会计入组的 Inputs/Outputs。**Imported** 表示调用方拥有的原生存储，不表示从其他诊断分组借用。相同标签仍对应不同分组。
+Frame Flow 在顶层绘制资源输出根。启用 **Groups** 时，资源入口和通道按录制时的分组显示。打开 **Declarations** 可查看资源入口，使用展开控件可浏览捕获的层级。其他分组使用该资源时，入口仍留在录制时所属的组内。**Imported** 表示原生存储由调用方持有。分组 ID 用于区分同名分组。
 
-分组描述诊断归属，不决定保留、分配隔离或 GPU 内存独占所有权。共享/别名分配可能同时计入多个分组摘要。完整的显示和选择行为见 [Frame Flow 指南](#frame-flow-interaction)。
+在 **Graph** 或 **Passes → Group Hierarchy** 中选中分组后，可在 **Summary** 中查看通道数量、CPU 和 GPU 各自的通道耗时总和及计时覆盖率。Summary 与 Group Hierarchy 都将分组及其全部后代组视为一个整体，只统计跨越该边界的依赖。兄弟组之间的依赖属于父组的内部依赖。
+
+打开 **Relations** 可检查捕获中记录的关系。Graph 中的 **Declarations** 和 **Ordering dependencies** 开关不影响这些详情。
+
+- **Value inputs** 和 **Value outputs** 分别统计通过直接值依赖传入和传出分组的资源数，各自按逻辑资源 ID 去重。展开资源可查看哪些通道产生和使用了该值。
+- **Ordering dependencies** 统计跨越分组边界的有向执行顺序约束条数。展开资源可查看每条约束两端的通道及约束方向。
+- **Declarations** 列出组外声明、组内访问或组内声明、组外访问的资源入口。与 Graph 一样，只有保留通道访问某个资源且没有针对该资源的传入依赖时，才会显示声明入口。这次访问也可能是写入，仅凭入口无法确定初始内容的来源。
+- **Output roots** 列出最终生产者或副作用通道位于组内的输出根。若捕获记录表明输出使用了组内声明的资源的初始内容，也会列出对应的输出根。对于 Legacy 捕获中缺失的来源，不作推断。
+
+点击通道名称可进入该通道的 **Relations** 继续追踪。使用 **Back** 可逐步回退。返回分组时会恢复之前展开的条目、滚动位置和键盘焦点。
+
+分组用于诊断，不决定通道是否保留，也不隔离 GPU 内存。共享或使用别名的分配可能同时计入多个分组摘要。完整的显示和选择行为见 [Frame Flow 指南](#frame-flow-interaction)。
 <!-- skill:group-view:end -->
 
 Graph 在单一的 **Frame Flow** 视图中展示资源声明、保留通道的依赖和显式资源输出。编译器提供输出根的最终生产者和初始内容贡献信息。列表和详情还会显示已裁剪通道。折叠分组会汇总关系并保留其底层语义。

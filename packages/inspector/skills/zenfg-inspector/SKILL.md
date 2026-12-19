@@ -97,15 +97,41 @@ the TSDoc preserved in the packaged source and declarations.
 Frame Flow draws resource output roots at the top level and uses recorded group
 assignments for resource entrances and passes when **Groups** is enabled.
 Enable **Declarations** to see resource entrances and use the expansion controls
-to browse the captured hierarchy. Cross-group use leaves entrances in their
-recorded groups. Captured boundary relationships contribute to group
-Inputs/Outputs. **Imported** describes caller-owned native storage, not borrowing
-from another diagnostic group. Identical labels remain distinct groups.
+to browse the captured hierarchy. Entrances stay in their recorded groups even
+when another group uses the resource. **Imported** means the caller owns the
+native storage. Group IDs distinguish groups with identical labels.
 
-Groups describe diagnostic attribution, not retention, allocation isolation or
-exclusive GPU memory ownership. Shared/aliased allocations can contribute to
-several group summaries. Read the [Frame Flow guide](../../GUIDE.md#frame-flow-interaction) for
-the complete display and selection behavior.
+Select a group in **Graph** or **Passes → Group Hierarchy**. **Summary** shows
+pass counts, CPU and GPU pass sums, and timing coverage. Summary and Group
+Hierarchy count dependencies across the boundary of the group and all its
+descendants. An edge between sibling groups is internal to their parent.
+
+Open **Relations** to inspect the recorded relationships. The **Declarations**
+and **Ordering dependencies** switches in Graph leave these details unchanged.
+
+- **Value inputs** and **Value outputs** count distinct logical resource IDs
+  on direct value dependencies entering and leaving the group, respectively.
+  Expand a resource to see which passes produce and use the value.
+- **Ordering dependencies** counts each directed execution constraint across
+  the boundary. Expand a resource to see both passes and the direction of each
+  constraint.
+- **Declarations** shows resource declarations and retained passes on opposite
+  sides of the boundary. As in Graph, a pass has a declaration entrance when
+  it accesses the resource without an incoming dependency for that resource.
+  The access can be a write. An entrance alone cannot establish the source of
+  initial contents.
+- **Output roots** lists roots with a recorded final producer or side-effect
+  pass in the group. It also includes roots that use initial contents of a
+  resource declared in the group. Missing Legacy sources remain unknown.
+
+Select a pass name to continue tracing in its **Relations**. Use **Back** to
+retrace each step. Returning to the group restores the expanded entries,
+scroll position and keyboard focus.
+
+Groups support diagnostics. They do not control retention or isolate GPU memory.
+Shared or aliased allocations can contribute to several group summaries. Read
+the [Frame Flow guide](../../GUIDE.md#frame-flow-interaction) for the complete display and
+selection behavior.
 
 ## Usage references
 
