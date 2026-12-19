@@ -43,10 +43,13 @@ export const PANEL_LIST_CSS = `
 	border-spacing: 0;
 	font: var(--fgd-font-size-small)/1.5 var(--fgd-font-ui);
 }
-.zenfg-inspector-group-table th:first-child { width: 25%; }
+.zenfg-inspector-group-table th:first-child { width: 23%; }
 .zenfg-inspector-passes-view .zenfg-inspector-group-table td:first-child { padding-left: min(calc(8px + var(--fgd-group-depth-offset, 0px)), 100px); }
-.zenfg-inspector-group-table th:nth-child(4), .zenfg-inspector-group-table th:nth-child(5) { width: 21%; }
-.zenfg-inspector-group-table th:last-child { width: 116px; }
+.zenfg-inspector-group-table th:nth-child(4), .zenfg-inspector-group-table th:nth-child(5) { width: 14%; }
+.zenfg-inspector-passes-view .zenfg-inspector-group-table th[data-column='numeric'] {
+	padding-inline: 5px; font-family: var(--fgd-font-ui); white-space: normal; overflow-wrap: anywhere;
+}
+.zenfg-inspector-group-table th:last-child { width: 140px; }
 .zenfg-inspector-passes-view .zenfg-inspector-workbench-table .zenfg-inspector-list-row-meta,
 .zenfg-inspector-resources-view .zenfg-inspector-workbench-table .zenfg-inspector-list-row-meta,
 .zenfg-inspector-passes-view .zenfg-inspector-workbench-table .zenfg-inspector-list-row-extra,
@@ -174,7 +177,8 @@ export const PANEL_LIST_CSS = `
 	.zenfg-inspector-group-table tr > :nth-child(2),
 	.zenfg-inspector-group-table tr > :nth-child(3),
 	.zenfg-inspector-group-table tr > :nth-child(6),
-	.zenfg-inspector-group-table tr > :nth-child(7) { display: none; }
+	.zenfg-inspector-group-table tr > :nth-child(7),
+	.zenfg-inspector-group-table tr > :nth-child(8) { display: none; }
 	.zenfg-inspector-passes-view .zenfg-inspector-workbench-table .zenfg-inspector-list-row-meta,
 	.zenfg-inspector-resources-view .zenfg-inspector-workbench-table .zenfg-inspector-list-row-meta { display: block; white-space: normal; }
 	.zenfg-inspector-group-table th:first-child { width: auto; }
@@ -241,7 +245,7 @@ export const PANEL_LIST_CSS = `
 @container zenfg-inspector-main (width < 1000px) {
 	.zenfg-inspector-group-table th:first-child { width: 40%; }
 	.zenfg-inspector-group-table th:nth-child(4),
-	.zenfg-inspector-group-table th:nth-child(5) { width: calc(30% - 58px); }
+	.zenfg-inspector-group-table th:nth-child(5) { width: calc(30% - 70px); }
 }
 @container zenfg-inspector-main (width < 600px) {
 	.zenfg-inspector-passes-view .zenfg-inspector-group-table td:first-child { padding-right: 10px; }

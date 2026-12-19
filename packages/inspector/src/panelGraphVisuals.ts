@@ -2,7 +2,7 @@ import type cytoscape from 'cytoscape';
 
 import type { GraphScene, GraphSceneEdge, GraphSceneNode } from './panelGraphScene.ts';
 import { GRAPH_VISUAL_THEME, type GraphVisualTheme } from './panelVisualTheme.ts';
-import { declarationEntrances, type FrameGraphDebugViewModel } from './debugCaptureModel.ts';
+import type { FrameGraphDebugViewModel } from './debugCaptureModel.ts';
 
 export { GRAPH_VISUAL_THEME } from './panelVisualTheme.ts';
 
@@ -67,7 +67,7 @@ export function createGraphLegend(
         entries.push({ group: 'Relationships', key: 'group', label: 'Group', color: theme.group.stroke, shape: 'group' });
     }
     if (snapshot.edges.some((edge) => edge.kind === 'value')
-        || (showResourceDeclarations && declarationEntrances(snapshot.nodes, snapshot.accessEdges, snapshot.edges).length)
+        || (showResourceDeclarations && snapshot.entrances.length)
         || snapshot.roots.some((root) => root.resource && root.resolution && ((showResourceDeclarations && root.resolution.usesInitialContents) || root.resolution.producerNodeIds.length))) {
         entries.push(edgeLegend('flow', 'Resource Flow', theme.dependency.value, 'solid'));
     }

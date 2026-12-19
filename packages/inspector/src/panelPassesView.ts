@@ -32,8 +32,8 @@ export class PassesView {
 	]);
 	private readonly groupsTable = createTableScroller([
 		{ label: 'Group' }, { label: 'Retained', column: 'numeric' }, { label: 'Culled', column: 'numeric' },
-		{ label: 'CPU sum', column: 'numeric' }, { label: 'GPU pass sum', column: 'numeric' }, { label: 'Inputs', column: 'numeric' },
-		{ label: 'Outputs', column: 'numeric' }, { label: 'Actions' },
+		{ label: 'CPU sum', column: 'numeric' }, { label: 'GPU pass sum', column: 'numeric' }, { label: 'Value inputs', column: 'numeric' },
+		{ label: 'Value outputs', column: 'numeric' }, { label: 'Ordering', column: 'numeric' }, { label: 'Actions' },
 	]);
 	private readonly rows = new Map<string, HTMLElement[]>();
 	private readonly collapsedGroups = new Set<string>();
@@ -344,7 +344,7 @@ export class PassesView {
 			}
 			const summary = group.summary;
 			const metadata = document.createElement('small'); metadata.className = 'zenfg-inspector-list-row-meta';
-			metadata.textContent = `${summary.retainedNodeCount} retained · ${summary.culledNodeCount} culled · ${summary.inputResources.length} inputs · ${summary.outputResources.length} outputs`;
+			metadata.textContent = `${summary.retainedNodeCount} retained · ${summary.culledNodeCount} culled · ${summary.valueInputs.length} value inputs · ${summary.valueOutputs.length} value outputs · ${summary.orderingDependencyCount} ordering dependencies`;
 			labelCell.appendChild(metadata);
 			const revealCell = document.createElement('td'); revealCell.className = 'zenfg-inspector-group-actions';
 			const drill = document.createElement('button'); drill.type = 'button'; drill.textContent = 'View passes';
@@ -361,11 +361,12 @@ export class PassesView {
 				createCell(String(summary.culledNodeCount), { column: 'numeric' }),
 				this.createGroupTimingCell(summary.cpuWorkDurationMicros, summary.cpuTimedNodeCount, summary.retainedNodeCount, 'CPU sum'),
 				this.createGroupTimingCell(summary.gpuWorkDurationMicros, summary.timedNodeCount, summary.timingEligibleNodeCount, 'GPU pass sum'),
-				createCell(String(summary.inputResources.length), { column: 'numeric' }),
-				createCell(String(summary.outputResources.length), { column: 'numeric' }), revealCell);
+				createCell(String(summary.valueInputs.length), { column: 'numeric' }),
+				createCell(String(summary.valueOutputs.length), { column: 'numeric' }),
+				createCell(String(summary.orderingDependencyCount), { column: 'numeric' }), revealCell);
 			this.groupsTable.body.appendChild(row);
 		}
-		if (groups.length === 0) this.groupsTable.body.appendChild(createEmptyTableRow(8, 'No groups match the current filters.'));
+		if (groups.length === 0) this.groupsTable.body.appendChild(createEmptyTableRow(9, 'No groups match the current filters.'));
 	}
 
 	private createTimingCell(value: string, label: string, timing: 'cpu' | 'gpu', measured: boolean): HTMLTableCellElement {

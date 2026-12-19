@@ -27,6 +27,23 @@ export function passDependencies(snapshot: FrameGraphDebugViewModel, nodeId: str
 	return { all, byResource };
 }
 
+// Delay pass controls until a trace opens. A resource can have many consumers.
+export function traceDisclosure(key: string, caption: string, expanded: boolean, fill: (details: HTMLDetailsElement) => void) {
+	const details = document.createElement('details');
+	details.className = 'zenfg-inspector-resource-trace';
+	details.dataset.traceKey = key;
+	const summary = document.createElement('summary');
+	summary.textContent = caption;
+	details.append(summary);
+	const populate = () => {
+		if (details.open && details.childElementCount === 1) fill(details);
+	};
+	details.open = expanded;
+	details.addEventListener('toggle', populate);
+	populate();
+	return details;
+}
+
 export function createResourceTrace(
 	dependencies: readonly Dependency[],
 	resourceLabel: string,
@@ -43,20 +60,10 @@ export function createResourceTrace(
 	const producers = dependencies.filter(edge => edge.kind === 'value' && edge.upstream);
 	const consumers = dependencies.filter(edge => edge.kind === 'value' && !edge.upstream);
 	const ordering = dependencies.filter(edge => edge.kind === 'ordering');
-	const details = document.createElement('details');
-	details.className = 'zenfg-inspector-resource-trace';
-	details.dataset.traceKey = key;
-	const summary = document.createElement('summary');
 	const counts = [[producers, 'producer'], [consumers, 'consumer'], [ordering, 'ordering edge']] as const;
 	const caption = counts.filter(([group]) => group.length)
 		.map(([group, label]) => `${group.length} ${label}${group.length === 1 ? '' : 's'}`).join(' · ');
-	summary.textContent = `Trace · ${caption}`;
-	summary.setAttribute('aria-label', `Trace ${resourceLabel} · ${caption}`);
-	details.append(summary);
-
-	// Large captures can have many consumers. Build their controls only on demand.
-	const populate = () => {
-		if (!details.open || details.childElementCount > 1) return;
+	const trace = traceDisclosure(key, `Trace · ${caption}`, expanded, details => {
 		const scope = document.createElement('span');
 		scope.className = 'zenfg-inspector-muted';
 		scope.textContent = `${dependencies[0].resourceId} · All accesses in this pass`;
@@ -74,9 +81,7 @@ export function createResourceTrace(
 			row.append(label, link);
 			details.append(row);
 		}
-	};
-	details.open = expanded;
-	details.addEventListener('toggle', populate);
-	populate();
-	return details;
+	});
+	trace.querySelector('summary')!.setAttribute('aria-label', `Trace ${resourceLabel} · ${caption}`);
+	return trace;
 }

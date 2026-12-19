@@ -1,15 +1,15 @@
 import type { FrameGraphSnapshot, FrameGraphSnapshotNodeKind } from '@zenfg/snapshot';
 import type {
 	FrameGraphDebugAccessEdge,
+	FrameGraphDebugEdge,
 	FrameGraphDebugGroup,
 	FrameGraphDebugRoot,
 	FrameGraphDebugViewModel,
 } from './debugCaptureModel.ts';
 
 type GroupInput = Pick<FrameGraphDebugViewModel,
-	'nodes' | 'culledNodes' | 'resourceById' | 'edges' | 'accessEdges' | 'roots' | 'executionSegments'> & {
+	'nodes' | 'culledNodes' | 'resourceById' | 'edges' | 'accessEdges' | 'entrances' | 'roots' | 'executionSegments'> & {
 	readonly groups: FrameGraphSnapshot['graph']['groups'];
-	readonly entrances: readonly FrameGraphDebugAccessEdge[];
 };
 
 type Identity = readonly [label: string, occurrence: number];
@@ -117,6 +117,7 @@ function totals() {
 		timingEligibleNodeCount: 0, timedNodeCount: 0, gpuWorkDurationMicros: 0,
 		cpuTimedNodeCount: 0, cpuWorkDurationMicros: 0,
 		registeredTransientResourceCount: 0,
+		orderingDependencyCount: 0,
 	};
 }
 
@@ -124,8 +125,9 @@ type GroupState = {
 	readonly path: PathNode;
 	readonly parent?: GroupState;
 	readonly counts: ReturnType<typeof totals>;
-	readonly inputs: Set<string>;
-	readonly outputs: Set<string>;
+	readonly valueInputs: Set<string>;
+	readonly valueOutputs: Set<string>;
+	readonly boundaryResourceIds: Set<string>;
 	readonly roots: FrameGraphDebugRoot[];
 	accessed: Set<string>;
 	allocations: Set<string>;
@@ -162,22 +164,24 @@ function rollUp(parent: GroupState, group: GroupState): void {
 
 // A dependency crosses only the boundaries below its first common ancestor.
 // Without a resource argument this just finds the first shared scope.
-function commonScope(from?: GroupState, to?: GroupState, resourceId?: string): GroupState | undefined {
+function commonScope(from?: GroupState, to?: GroupState, resourceId?: string, kind?: FrameGraphDebugEdge['kind']): GroupState | undefined {
 	while (from !== to) {
-		if (from && (!to || from.path.depth >= to.path.depth)) {
-			if (resourceId !== undefined) from.outputs.add(resourceId);
-			from = from.parent;
-		} else if (to) {
-			if (resourceId !== undefined) to.inputs.add(resourceId);
-			to = to.parent;
+		const outgoing = from !== undefined && (!to || from.path.depth >= to.path.depth);
+		const group = outgoing ? from! : to!;
+		if (resourceId !== undefined) {
+			group.boundaryResourceIds.add(resourceId);
+			if (kind === 'ordering') group.counts.orderingDependencyCount++;
+			if (kind === 'value') (outgoing ? group.valueOutputs : group.valueInputs).add(resourceId);
 		}
+		if (outgoing) from = group.parent;
+		else to = group.parent;
 	}
 	return from;
 }
 
 function recordOutput(group: GroupState | undefined, root: FrameGraphDebugRoot): void {
 	for (; group && group.roots.at(-1) !== root; group = group.parent) {
-		group.outputs.add(root.resource!.id);
+		group.boundaryResourceIds.add(root.resource!.id);
 		group.roots.push(root);
 	}
 }
@@ -192,8 +196,9 @@ function finishGroup(group: GroupState, resources: GroupInput['resourceById']): 
 		get pathKey() { return key ??= JSON.stringify(pathOf(path, (part) => part.identity)); },
 		summary: {
 			...group.counts,
-			inputResources: Array.from(group.inputs, (id) => resources.get(id)!),
-			outputResources: Array.from(group.outputs, (id) => resources.get(id)!),
+			valueInputs: Array.from(group.valueInputs, (id) => resources.get(id)!),
+			valueOutputs: Array.from(group.valueOutputs, (id) => resources.get(id)!),
+			boundaryResourceIds: [...group.boundaryResourceIds],
 			outputRoots: group.roots,
 			accessedTransientResourceCount: group.accessed.size,
 			physicalAllocationCount: group.allocations.size,
@@ -208,7 +213,7 @@ export function buildDebugGroups(input: GroupInput): Pick<FrameGraphDebugViewMod
 	for (const path of paths.values()) {
 		groups.set(path.id, {
 			path, parent: path.parent && groups.get(path.parent.id), counts: totals(),
-			inputs: new Set(), outputs: new Set(), roots: [],
+			valueInputs: new Set(), valueOutputs: new Set(), boundaryResourceIds: new Set(), roots: [],
 			accessed: new Set(), allocations: new Set(), segments: new Set(),
 		});
 	}
@@ -258,7 +263,7 @@ export function buildDebugGroups(input: GroupInput): Pick<FrameGraphDebugViewMod
 			for (const id of segment.nodeIds) nodeGroups.get(id)?.segments.add(segment.index);
 		}
 		for (const edge of input.edges) {
-			commonScope(nodeGroups.get(edge.fromNodeId), nodeGroups.get(edge.toNodeId), edge.resource.id);
+			commonScope(nodeGroups.get(edge.fromNodeId), nodeGroups.get(edge.toNodeId), edge.resource.id, edge.kind);
 		}
 		for (const access of input.entrances) {
 			commonScope(lookup(input.resourceById.get(access.resource.id)?.debugGroupId), nodeGroups.get(access.nodeId), access.resource.id);
@@ -285,4 +290,45 @@ export function buildDebugGroups(input: GroupInput): Pick<FrameGraphDebugViewMod
 	const groupById = new Map(debugGroups.map((group) => [group.id, group]));
 	const groupByPathKey = new GroupPathMap(groupById, (id) => groupById.get(id)!.pathKey, resolve);
 	return { debugGroups, groupById, groupByPathKey };
+}
+
+export function groupSubtree(snapshot: FrameGraphDebugViewModel, id: string): ReadonlySet<string> {
+	const ids = new Set([id]);
+	// Parents precede children, including when siblings are interleaved.
+	for (const group of snapshot.debugGroups) {
+		if (group.parentId !== undefined && ids.has(group.parentId)) ids.add(group.id);
+	}
+	return ids;
+}
+
+/** Materialize direct relations only for the selected group, never per ancestor. */
+export function groupRelations(snapshot: FrameGraphDebugViewModel, group: FrameGraphDebugGroup) {
+	const groups = groupSubtree(snapshot, group.id);
+	const inside = (id?: string) => id !== undefined && groups.has(id);
+	const containsNode = (id: string) => inside(snapshot.nodeById.get(id)?.debugGroupId);
+	const containsResource = (id: string) => inside(snapshot.resourceById.get(id)?.debugGroupId);
+	const inputs = new Map<string, FrameGraphDebugEdge[]>();
+	const outputs = new Map<string, FrameGraphDebugEdge[]>();
+	const ordering = new Map<string, FrameGraphDebugEdge[]>();
+	const declarations = new Map<string, FrameGraphDebugAccessEdge[]>();
+	function append<T>(map: Map<string, T[]>, id: string, entry: T) {
+		const entries = map.get(id);
+		if (entries) entries.push(entry);
+		else map.set(id, [entry]);
+	}
+	for (const edge of snapshot.edges) {
+		const fromInside = containsNode(edge.fromNodeId);
+		if (fromInside === containsNode(edge.toNodeId)) continue;
+		append(edge.kind === 'ordering' ? ordering : fromInside ? outputs : inputs, edge.resource.id, edge);
+	}
+	for (const access of snapshot.entrances) {
+		if (containsResource(access.resource.id) !== containsNode(access.nodeId)) {
+			append(declarations, access.resource.id, access);
+		}
+	}
+	// Side effects are pass roots, so storing them for every ancestor would
+	// duplicate the entire subtree for a deep chain of side-effect passes.
+	const resourceRoots = new Set(group.summary.outputRoots);
+	const roots = snapshot.roots.filter(root => root.reason === 'side-effect' ? containsNode(root.nodeId) : resourceRoots.has(root));
+	return { inputs, outputs, ordering, declarations, roots, containsNode, containsResource };
 }

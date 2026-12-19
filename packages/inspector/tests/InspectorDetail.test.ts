@@ -144,7 +144,7 @@ test('Summary differentiates missing, partial, zero and opaque timing and presen
 		assert.match(view.root.textContent!, /Not collected/);
 		assert.doesNotMatch(view.root.textContent!, /0\.000 ms/);
 		view.setSnapshot(createDebugViewModel({ ...source, timings: { cpu: { status: 'unavailable', reason: 'not-requested' }, gpu: { status: 'available', frameSpanMicros: 10, nodes: [{ nodeId: 'node:scene', durationMicros: 0 }] } } }));
-		assert.match(view.root.textContent!, /Partial.*1\/2 timed/);
+		assert.match(view.root.querySelector('.zenfg-inspector-detail-metrics')!.textContent!, /Partial.*1\/2 timed/);
 		assert.match(view.root.textContent!, /0\.000 ms/);
 		view.setSelection({ kind: 'node', id: 'node:external' });
 		assert.match(view.root.textContent!, /Opaque.*external work is not measured/);
@@ -227,6 +227,49 @@ test('pass traces keep all reported value sources, consumers and ordering edges 
 		assert.doesNotMatch(traces[1].textContent!, /producer|consumer/i);
 		traces[0].querySelectorAll('button')[1].click();
 		assert.deepEqual(selected, [{ kind: 'node', id: 'node:external' }]);
+	} finally { window.close(); }
+});
+
+test('group traces retain exact pass pairs and return through a pass trace to the original group', () => {
+	const window = installDom();
+	try {
+		const source = fixture();
+		const { graph } = source;
+		const value = graph.dependencies[0];
+		const model = createDebugViewModel({ ...source, graph: { ...graph,
+			nodes: graph.nodes.map(node => ({ ...node, label: 'Same' })),
+			dependencies: [value, { ...value, fromNodeId: 'node:external' }, { ...value, kind: 'ordering' }],
+		} });
+		const group = { kind: 'group', pathKey: model.groupById.get('group:postfx')!.pathKey } as const;
+		const view = detailView({ onSelect: selection => view.setSelection(selection) });
+		view.setSnapshot(model);
+		view.setSelection(group);
+		button(view.root, 'Relations').click();
+		const trace = (kind: string) => view.root.querySelector<HTMLDetailsElement>(`[data-group-relation="${kind}"] details`)!;
+		const input = trace('inputs');
+		assert.equal(input.querySelector('button'), null);
+		input.querySelector('summary')!.click();
+		const pairs = [...input.querySelectorAll('[data-kind="inputs"]')];
+		assert.equal(pairs.length, 2);
+		assert.match(pairs[0].textContent!, /From outside.*node:scene.*Used inside.*node:present/);
+		assert.match(pairs[1].textContent!, /From outside.*node:external.*Used inside.*node:present/);
+		trace('declarations').querySelector('summary')!.click();
+		assert.match(trace('declarations').textContent!, /Declared outside.*Accessed inside.*node:present/);
+		assert.doesNotMatch(trace('declarations').textContent!, /producer|initial contents/i);
+		pairs[1].querySelectorAll('button')[1]!.click();
+		const back = () => view.root.querySelector<HTMLButtonElement>('.zenfg-inspector-trace-back')!;
+		assert.equal(back().textContent, 'Back to PostFX');
+		const pass = view.root.querySelector('.zenfg-inspector-resource-trace')!;
+		pass.querySelector('summary')!.click();
+		pass.querySelector('button')!.click();
+		assert.equal(back().textContent, 'Back to Same');
+		back().click(); back().click();
+		assert.ok(trace('inputs').open && trace('declarations').open && !trace('ordering').open);
+		assert.equal(document.activeElement, trace('inputs').querySelectorAll('[data-kind="inputs"] button')[3]);
+		trace('declarations').querySelector<HTMLButtonElement>('[data-kind="declarations"] button')!.click();
+		assert.ok(back());
+		view.setSnapshot(createDebugViewModel(source));
+		assert.equal(back(), null);
 	} finally { window.close(); }
 });
 

@@ -63,6 +63,10 @@ export const PANEL_DETAIL_CSS = `
 }
 .zenfg-inspector-resource-trace > div[data-kind="ordering"] { border-left: 2px dashed var(--fgd-muted); }
 .zenfg-inspector-resource-trace .zenfg-inspector-relation-button { min-width: 0; }
+.zenfg-inspector-inspector-relations section[data-group-relation] { min-width: 0; overflow-wrap: anywhere; }
+.zenfg-inspector-resource-trace > .zenfg-inspector-relation-entry { margin-top: 6px; padding: 0; border: none; }
+.zenfg-inspector-resource-trace > .zenfg-inspector-relation-entry .zenfg-inspector-relation-links { align-items: center; }
+.zenfg-inspector-resource-trace > div > button + span { margin-top: 4px; }
 .zenfg-inspector-relation-links { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; width: 100%; }
 .zenfg-inspector-relation-links .zenfg-inspector-relation-button {
 	min-width: 0; width: 100%; text-align: left;
