@@ -49,6 +49,20 @@ export const PANEL_DETAIL_CSS = `
 .zenfg-inspector-inspector-relations .zenfg-inspector-relation-button,
 .zenfg-inspector-relation-entry > span { font: var(--fgd-font-size-small)/1.5 var(--fgd-font-ui); }
 .zenfg-inspector-relation-entry { width: 100%; min-width: 0; padding: 5px 0; gap: 3px; }
+.zenfg-inspector-trace-back {
+	display: flex; align-items: center; max-width: 100%; margin-bottom: var(--fgd-space-3);
+	overflow: hidden; white-space: nowrap; text-align: left;
+}
+.zenfg-inspector-trace-back svg { transform: rotate(180deg); margin-right: 4px; }
+.zenfg-inspector-resource-trace { width: 100%; min-width: 0; font: var(--fgd-font-size-small)/1.5 var(--fgd-font-ui); }
+.zenfg-inspector-resource-trace > summary { padding: 3px 0; color: var(--fgd-accent); }
+.zenfg-inspector-resource-trace > summary:hover { text-decoration: underline; text-underline-offset: 2px; }
+.zenfg-inspector-resource-trace > div {
+	display: grid; gap: 2px; min-width: 0; margin-top: 6px; padding-left: 8px;
+	border-left: 2px solid var(--fgd-accent); color: var(--fgd-text-secondary);
+}
+.zenfg-inspector-resource-trace > div[data-kind="ordering"] { border-left: 2px dashed var(--fgd-muted); }
+.zenfg-inspector-resource-trace .zenfg-inspector-relation-button { min-width: 0; }
 .zenfg-inspector-relation-links { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; width: 100%; }
 .zenfg-inspector-relation-links .zenfg-inspector-relation-button {
 	min-width: 0; width: 100%; text-align: left;

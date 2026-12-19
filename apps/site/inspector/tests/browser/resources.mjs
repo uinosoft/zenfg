@@ -112,7 +112,32 @@ export async function checkResources(page, output, fullSnapshot) {
         await page.screenshot({ path: resolve(output, 'resources-relations-docked.png'), animations: 'disabled' });
         await accesses.locator('[data-access-node-id="node:present"] .zenfg-inspector-object-name').click();
         assert.equal(await page.getByRole('tab', { name: 'Resources', exact: true }).getAttribute('aria-selected'), 'true', 'inspect keeps the current page');
-        assert.equal(await details.locator('header strong').innerText(), 'present'); await close();
+        assert.equal(await details.locator('header strong').innerText(), 'present');
+
+        const reads = details.locator('section').filter({ has: page.getByRole('heading', { name: /^Reads/ }) });
+        const trace = reads.locator('details.zenfg-inspector-resource-trace');
+        assert.equal((await reads.innerText()).match(/texture-sampled/g)?.length, 2, 'both declarations remain visible');
+        assert.equal(await trace.count(), 1, 'repeated reads share a single resource trace');
+        await trace.locator('summary').press('Enter');
+        const producer = trace.locator('.zenfg-inspector-relation-button');
+        const sceneLabel = source.graph.nodes.find(node => node.id === 'node:scene').label;
+        assert.equal(await producer.textContent(), sceneLabel);
+        await noOverflow('resource trace dock');
+        await page.setViewportSize({ width: 320, height: 844 }); await settle();
+        await noOverflow('resource trace drawer');
+        const scrollTop = () => details.locator('.zenfg-inspector-inspector-content').evaluate(el => el.scrollTop);
+        await producer.evaluate(el => el.scrollIntoView({ block: 'center' }));
+        const before = await scrollTop();
+        await producer.press('Enter');
+        assert.equal(await details.locator('header strong').textContent(), sceneLabel);
+        await noOverflow('producer with a long name');
+        await details.locator('.zenfg-inspector-trace-back').press('Enter'); await settle();
+        assert.equal(await details.locator('header strong').innerText(), 'present');
+        assert.equal(await producer.evaluate(el => document.activeElement === el), true, 'Back restores trace focus');
+        assert.equal(await scrollTop(), before, 'Back restores the detail scroll position');
+        await page.setViewportSize({ width: 1277, height: 920 }); await settle();
+        assert.equal(await page.getByRole('tab', { name: 'Resources', exact: true }).getAttribute('aria-selected'), 'true', 'tracing keeps the current page');
+        await close();
 
         await row('imported').locator('.zenfg-inspector-object-name').click();
         await details.getByRole('tab', { name: 'Summary', exact: true }).click();

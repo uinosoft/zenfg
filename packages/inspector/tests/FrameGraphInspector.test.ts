@@ -1035,6 +1035,42 @@ test('resource navigation replaces selection in Summary without switching views 
     testWindow.close();
 });
 
+test('tracing a producer inside a collapsed group and returning preserves graph focus and viewport', () => {
+	const testWindow = installDom();
+	const panel = mountFrameGraphInspector(document.body);
+	try {
+		const graph = (panel as unknown as { graphView: GraphViewState }).graphView;
+		const requests: GraphRenderRequest[] = [];
+		graph.renderer = {
+			render: next => { requests.push(next); }, destroy: () => {}, resize: () => {},
+			fit: () => assert.fail('Tracing must not fit'), relayout: () => assert.fail('Tracing must not relayout'),
+		};
+		panel.setSnapshot(toSnapshot(createGroupedCapture()));
+		const { scene, onSelect } = requests.at(-1)!;
+		const present = { kind: 'node', id: 'node:3' } as const;
+		onSelect(present);
+		graph.toolbar.querySelector<HTMLButtonElement>('[aria-label="Focus relations"]')!.click();
+		const inspector = panel.dom.querySelector('.zenfg-inspector-inspector')!;
+		tabButton(inspector, 'Relations').click();
+		requests.length = 0;
+		const trace = inspector.querySelector<HTMLDetailsElement>('details.zenfg-inspector-resource-trace')!;
+		trace.querySelector('summary')!.click();
+		trace.querySelector<HTMLButtonElement>('.zenfg-inspector-relation-button')!.click();
+		assert.deepEqual(requests.at(-1)!.selected, { kind: 'node', id: 'node:2' });
+		inspector.querySelector<HTMLButtonElement>('.zenfg-inspector-trace-back')!.click();
+		assert.deepEqual(requests.at(-1)!.selected, present);
+		assert.equal(graph.expandedGroupPaths.size, 0);
+		assert.equal(tabButton(panel.dom, 'Graph').getAttribute('aria-selected'), 'true');
+		for (const request of requests) {
+			assert.strictEqual(request.scene, scene);
+			assert.equal(request.focusRelations, true);
+			assert.equal(request.fit, false);
+			assert.equal(request.reveal, undefined);
+			assert.equal(request.anchorElementId, undefined);
+		}
+	} finally { panel.destroy(); testWindow.close(); }
+});
+
 test('detail link hover previews exact targets and clears on pane changes without turning access metadata into links', () => {
     const testWindow = installDom();
     const panel = new FrameGraphInspector();
