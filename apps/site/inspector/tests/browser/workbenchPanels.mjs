@@ -305,6 +305,7 @@ export async function checkWorkbenchPanels(page, output, fullSnapshot, aliasSnap
             assert.ok((await leaf.boundingBox()).width >= 60, `${label}: deep group keeps a readable target`);
             await within(leafRow.locator('.zenfg-inspector-icon-action'), passes, `${label}: deep group locate`);
             await within(leafRow.locator('.zenfg-inspector-group-view-passes'), passes, `${label}: group pass drill-down`);
+            assert.ok(await leafRow.locator('.zenfg-inspector-group-actions').evaluate(cell => cell.scrollWidth <= cell.clientWidth + 1), `${label}: both group actions fit`);
             assert.ok(await groupRows.locator('tr').evaluateAll(rows => rows.every(row => {
                 const cell = row.cells[0].getBoundingClientRect(); const rect = row.getBoundingClientRect();
                 return cell.x + cell.width <= rect.x + rect.width + 1;

@@ -9,6 +9,7 @@ import { checkDeclarations } from './declarations.mjs';
 import { checkDrawerBackdrop } from './drawerBackdrop.mjs';
 import { checkOverview } from './overview.mjs';
 import { checkGraphImprovements } from './graphImprovements.mjs';
+import { checkGroupRelations } from './groupRelations.mjs';
 import { checkWorkbenchPanels } from './workbenchPanels.mjs';
 import { checkThemeIsolation } from './themeIsolation.mjs';
 import { checkResources } from './resources.mjs';
@@ -70,6 +71,7 @@ try {
     await checkOverview(page, output, fullSnapshot);
     await checkGraphImprovements(page, output);
     await checkWorkbenchPanels(page, output, fullSnapshot, aliasSnapshot);
+    await checkGroupRelations(page, output, fullSnapshot);
     await checkResources(page, output, fullSnapshot);
     await checkMemory(page, output, fullSnapshot);
     for (const width of [1277, 1024, 390]) {

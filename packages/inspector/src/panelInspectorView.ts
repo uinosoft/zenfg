@@ -3,9 +3,10 @@ import type {
 	FrameGraphDebugAccessEdge,
 	FrameGraphDebugNode,
 	FrameGraphDebugRoot,
-	FrameGraphDebugResourceRef,
 	FrameGraphDebugViewModel,
 } from './debugCaptureModel.ts';
+import { groupRelations, groupSubtree } from './debugGroups.ts';
+import { createGroupTrace } from './panelGroupTrace.ts';
 import { labelNode, labelResource } from './panelDomHelpers.ts';
 import { createPanelIcon } from './panelIcons.ts';
 import { RawDetailView } from './panelRawView.ts';
@@ -19,7 +20,7 @@ import {
 	createResourceLifetime,
 	formatEstimatedBytes,
 	formatResourceDescriptor,
-	formatTimingCoverage,
+	formatMeasuredWork,
 	enableTabKeyboard,
 	writeClipboardText,
 	selectionKey,
@@ -32,7 +33,7 @@ import {
 
 type DetailRelation = readonly [label: string, selection: Selection, description?: string];
 type TraceOrigin = {
-	readonly nodeId: string;
+	readonly selection: Extract<Selection, { kind: 'node' | 'group' }>;
 	readonly focusKey: string;
 	readonly scrollTop: number;
 	readonly expanded: ReadonlySet<string>;
@@ -231,34 +232,35 @@ export class InspectorView {
 		const back = document.createElement('button');
 		back.type = 'button';
 		back.className = 'zenfg-inspector-inline-action zenfg-inspector-trace-back';
-		setObjectName(back, `Back to ${this.accessNodeLabel(snapshot, previous.nodeId)}`, previous.nodeId);
+		setObjectName(back, `Back to ${this.selectionTitle(snapshot, previous.selection)}`, this.selectionId(snapshot, previous.selection)!);
 		back.prepend(createPanelIcon('chevron-right'));
 		back.addEventListener('click', () => {
 			this.traceHistory.pop();
-			this.navigateTrace(previous.nodeId, previous);
+			this.navigateTrace(previous.selection, previous);
 		});
 		return back;
 	}
 
-	private traceLink(nodeId: string, other: FrameGraphDebugNode, focusKey: string): HTMLButtonElement {
-		const link = this.createDetailLink(labelNode(other), { kind: 'node', id: other.id }, () => {
+	private traceLink(selection: TraceOrigin['selection'], other: FrameGraphDebugNode, focusKey: string): HTMLButtonElement {
+		const target = { kind: 'node', id: other.id } as const;
+		const link = this.createDetailLink(labelNode(other), target, () => {
 			const open = this.content.querySelectorAll<HTMLDetailsElement>('details[data-trace-key][open]');
 			this.traceHistory.push({
-				nodeId, focusKey, scrollTop: this.content.scrollTop,
+				selection, focusKey, scrollTop: this.content.scrollTop,
 				expanded: new Set([...open].map(trace => trace.dataset.traceKey!)),
 			});
-			this.navigateTrace(other.id);
+			this.navigateTrace(target);
 		});
 		link.dataset.detailFocus = focusKey;
 		return link;
 	}
 
-	private navigateTrace(nodeId: string, back?: TraceOrigin): void {
+	private navigateTrace(selection: TraceOrigin['selection'], back?: TraceOrigin): void {
 		// Selection synchronously renders the destination. Locate would move the graph or reset filters.
 		this.traceNavigation = back ?? 'forward';
 		this.activeTab = 'relations';
 		try {
-			this.selectRelated({ kind: 'node', id: nodeId });
+			this.selectRelated(selection);
 		} finally {
 			this.traceNavigation = undefined;
 		}
@@ -343,7 +345,7 @@ export class InspectorView {
 		};
 		const layouts: Record<Selection['kind'], { metrics: readonly string[]; primary: readonly string[] }> = {
 			node: { metrics: ['GPU duration', 'CPU duration'], primary: ['Execution slot', 'Group', 'Segment', 'Accesses'] },
-			group: { metrics: ['GPU pass sum', 'CPU pass sum'], primary: ['Retained', 'Culled', 'GPU coverage', 'CPU coverage', 'Path'] },
+			group: { metrics: ['GPU pass sum', 'CPU pass sum'], primary: ['Retained', 'Culled', 'Value inputs', 'Value outputs', 'Ordering deps', 'Path'] },
 			resource: { metrics: ['Logical estimate'], primary: ['Descriptor', 'Lifetime', 'Accesses', 'Allocation'] },
 			allocation: { metrics: ['Physical estimate', 'Logical resources'], primary: ['Alias'] },
 			root: { metrics: [], primary: ['Reason', 'Node', 'Resource', 'Range', 'Initial contents', 'Producers'] },
@@ -450,10 +452,11 @@ export class InspectorView {
 					['Path', group.path.join(' / ')],
 					['Retained', String(group.summary.retainedNodeCount)],
 					['Culled', String(group.summary.culledNodeCount)],
-					['CPU coverage', formatTimingCoverage(group.summary.cpuTimedNodeCount, group.summary.retainedNodeCount)],
-					['CPU pass sum', group.summary.retainedNodeCount === 0 ? 'Not applicable' : group.summary.cpuTimedNodeCount ? (group.summary.cpuWorkDurationMicros / 1000).toFixed(3) + ' ms' : 'Not collected'],
-					['GPU coverage', formatTimingCoverage(group.summary.timedNodeCount, group.summary.timingEligibleNodeCount)],
-					['GPU pass sum', group.summary.timingEligibleNodeCount === 0 ? 'Not applicable' : group.summary.timedNodeCount === 0 ? 'Not collected' : (group.summary.gpuWorkDurationMicros / 1000).toFixed(3) + ' ms'],
+					['Value inputs', String(group.summary.valueInputs.length)],
+					['Value outputs', String(group.summary.valueOutputs.length)],
+					['Ordering deps', String(group.summary.orderingDependencyCount)],
+					['CPU pass sum', formatMeasuredWork(group.summary.cpuWorkDurationMicros, group.summary.cpuTimedNodeCount, group.summary.retainedNodeCount)],
+					['GPU pass sum', formatMeasuredWork(group.summary.gpuWorkDurationMicros, group.summary.timedNodeCount, group.summary.timingEligibleNodeCount)],
 					['Opaque passes', `${group.summary.externalSubmissionCount} · excluded from GPU pass sum`],
 					['Allocations', snapshot.protocol.memory.allocationReport.status === 'available' ? String(group.summary.physicalAllocationCount) : 'Unknown · allocation report unavailable'],
 					['Segments', String(group.summary.executionSegmentCount)],
@@ -557,16 +560,31 @@ export class InspectorView {
 			}
 			case 'group': {
 				const group = snapshot.groupByPathKey.get(selection.pathKey);
-				if (group) {
-					host.append(
-						this.resourceRelations('Inputs', group.summary.inputResources),
-						this.resourceRelations('Outputs', group.summary.outputResources),
-						this.relationGroup('Output roots', group.summary.outputRoots.map((root) => [
-							`${root.resource ? labelResource(root.resource) : '-'} · ${root.reason} · ${formatRootRange(root)}`,
-							{ kind: 'root', key: root.key },
-						])),
-					);
+				if (!group) break;
+				const relations = groupRelations(snapshot, group);
+				for (const [kind, title] of [['inputs', 'Value inputs'], ['outputs', 'Value outputs'],
+					['declarations', 'Declarations'], ['ordering', 'Ordering dependencies']] as const) {
+					const entries = relations[kind];
+					const count = kind === 'ordering' ? group.summary.orderingDependencyCount : entries.size;
+					const section = this.relationSection(title, count);
+					section.dataset.groupRelation = kind;
+					for (const id of entries.keys()) {
+						section.append(createGroupTrace(snapshot, relations, kind, id,
+							typeof this.traceNavigation === 'object' ? this.traceNavigation.expanded : undefined,
+							() => this.relationEntry(id, { kind: 'resource', id }),
+							(other, key) => this.traceLink(selection, other, key)));
+					}
+					host.append(section);
 				}
+				const roots = this.relationGroup('Output roots', relations.roots.map((root): DetailRelation => {
+					const target = { kind: 'root', key: root.key } as const;
+					if (root.reason === 'side-effect') return [`${this.accessNodeLabel(snapshot, root.nodeId)} · side-effect`, target, root.nodeId];
+					const sources = root.resolution!.producerNodeIds.filter(relations.containsNode).map(id => this.accessNodeLabel(snapshot, id));
+					if (root.resolution!.usesInitialContents && relations.containsResource(root.resource!.id)) sources.push('Initial contents');
+					return [`${labelResource(root.resource!)} · ${root.reason} · ${formatRootRange(root)}`, target, sources.join(' · ')];
+				}));
+				roots.dataset.groupRelation = 'roots';
+				host.append(roots);
 				break;
 			}
 			case 'resource': {
@@ -722,7 +740,7 @@ export class InspectorView {
 			const key = JSON.stringify([records[0].mode, id]);
 			const expanded = typeof this.traceNavigation === 'object' && this.traceNavigation.expanded.has(key);
 			entry.append(createResourceTrace(dependencies.get(id) ?? [], name, key, expanded,
-				(other, focusKey) => this.traceLink(nodeId, other, focusKey)));
+				(other, focusKey) => this.traceLink({ kind: 'node', id: nodeId }, other, focusKey)));
 			section.append(entry);
 		}
 		return section;
@@ -733,12 +751,6 @@ export class InspectorView {
 			labelResource(access.resource),
 			{ kind: 'resource', id: access.resource.id },
 			formatAccessFacts(access),
-		]));
-	}
-
-	private resourceRelations(title: string, resources: readonly FrameGraphDebugResourceRef[]): HTMLElement {
-		return this.relationGroup(title, resources.map((resource) => [
-			labelResource(resource), { kind: 'resource', id: resource.id },
 		]));
 	}
 
@@ -931,7 +943,8 @@ export class InspectorView {
 			diagnostics = snapshot.protocol.diagnostics.filter((diagnostic) => diagnostic.resourceId !== undefined && resourceIds.has(diagnostic.resourceId));
 		} else if (selection.kind === 'group') {
 			const groupId = snapshot.groupByPathKey.get(selection.pathKey)?.id;
-			const groups = new Set(snapshot.debugGroups.filter((group) => groupId !== undefined && group.ancestorIds.includes(groupId)).map((group) => group.id));
+			if (groupId === undefined) return undefined;
+			const groups = groupSubtree(snapshot, groupId);
 			diagnostics = snapshot.protocol.diagnostics.filter((diagnostic) => {
 				const nodeGroup = diagnostic.nodeId ? snapshot.canonicalNodeById.get(diagnostic.nodeId)?.groupId : undefined;
 				const resourceGroup = diagnostic.resourceId ? snapshot.resourceById.get(diagnostic.resourceId)?.debugGroupId : undefined;

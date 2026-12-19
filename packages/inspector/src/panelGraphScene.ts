@@ -7,10 +7,9 @@ import type {
     FrameGraphDebugViewModel,
 } from './debugCaptureModel.ts';
 import { formatGpuDuration, labelNode, labelResource } from './panelDomHelpers.ts';
-import { declarationEntrances } from './debugCaptureModel.ts';
 import { GroupPathMap } from './debugGroups.ts';
 import type { GraphFlowRelation, Selection } from './panelTypes.ts';
-import { formatMeasuredGpuWork } from './panelWorkbenchHelpers.ts';
+import { formatMeasuredWork } from './panelWorkbenchHelpers.ts';
 
 export type GraphSceneElementId = string;
 
@@ -213,7 +212,7 @@ export function createGraphScene(
             groupPathKey: group.pathKey,
             label: createGroupLabel(group, collapsed),
             overviewLabel: `${collapsed ? '▸' : '▾'} ${group.label.replace(/\s+/g, ' ').trim()}`,
-            title: createGroupTitle(group, snapshot),
+            title: createGroupTitle(group, snapshot, showOrderingDependencies),
             parentId: group.parentId !== undefined
                 ? graphGroupElementId(groupsById.get(group.parentId)!.pathKey)
                 : undefined,
@@ -231,10 +230,7 @@ export function createGraphScene(
         registerElement(interaction, node.id, selection, {
             nodeIds: representedNodeIds,
             groupPathKeys: [group.pathKey],
-            resourceIds: [
-                ...group.summary.inputResources.map((resource) => resource.id),
-                ...group.summary.outputResources.map((resource) => resource.id),
-            ],
+            resourceIds: group.summary.boundaryResourceIds,
             accessIds: [],
             dependencies: [],
         });
@@ -303,7 +299,7 @@ export function createGraphScene(
         addRelation(representativeByNodeId.get(dependency.fromNodeId)!, representativeByNodeId.get(dependency.toNodeId)!, dependency.resource.id,
             { role: dependency.kind, nodeIds: [dependency.fromNodeId, dependency.toNodeId], dependency });
     }
-    for (const access of showResourceDeclarations ? declarationEntrances(snapshot.nodes, snapshot.accessEdges, snapshot.edges) : []) {
+    for (const access of showResourceDeclarations ? snapshot.entrances : []) {
         addRelation(representativeByResourceId.get(access.resource.id)!, representativeByNodeId.get(access.nodeId)!, access.resource.id,
             { role: 'declaration', nodeIds: [access.nodeId] });
     }
@@ -644,20 +640,21 @@ function createNodeTitle(
     ].join('\n');
 }
 
-function createGroupTitle(group: FrameGraphDebugGroup, snapshot: FrameGraphDebugViewModel): string {
+function createGroupTitle(group: FrameGraphDebugGroup, snapshot: FrameGraphDebugViewModel, showOrdering: boolean): string {
     const summary = group.summary;
     return [
         group.path.join(' / '),
         `retained passes: ${summary.retainedNodeCount}`,
         `culled: ${summary.culledNodeCount}`,
-        `inputs: ${summary.inputResources.map(labelResource).join(', ') || '-'}`,
-        `outputs: ${summary.outputResources.map(labelResource).join(', ') || '-'}`,
+        `value inputs: ${summary.valueInputs.map(labelResource).join(', ') || '-'}`,
+        `value outputs: ${summary.valueOutputs.map(labelResource).join(', ') || '-'}`,
+        ...(showOrdering ? [`ordering dependencies: ${summary.orderingDependencyCount}`] : []),
         `transient registered/accessed: ${summary.registeredTransientResourceCount}/${summary.accessedTransientResourceCount}`,
         `physical allocations: ${snapshot.protocol.memory.allocationReport.status === 'available' ? summary.physicalAllocationCount : 'Not collected'}`,
         `segments: ${summary.executionSegmentCount}`,
         `opaque: ${summary.externalSubmissionCount}`,
         `CPU pass sum: ${summary.cpuTimedNodeCount ? (summary.cpuWorkDurationMicros / 1000).toFixed(3) + ' ms' : 'Not collected'} (${summary.cpuTimedNodeCount}/${summary.retainedNodeCount})`,
-        `GPU pass sum: ${formatMeasuredGpuWork(summary.gpuWorkDurationMicros, summary.timedNodeCount, summary.timingEligibleNodeCount)}`,
+        `GPU pass sum: ${formatMeasuredWork(summary.gpuWorkDurationMicros, summary.timedNodeCount, summary.timingEligibleNodeCount)}`,
     ].join('\n');
 }
 

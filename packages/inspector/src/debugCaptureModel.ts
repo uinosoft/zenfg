@@ -113,8 +113,10 @@ export type FrameGraphDebugGroupSummary = {
 	readonly retainedNodeCount: number;
 	readonly culledNodeCount: number;
 	readonly nodeKindCounts: Readonly<Partial<Record<FrameGraphSnapshotNodeKind, number>>>;
-	readonly inputResources: readonly FrameGraphDebugResourceRef[];
-	readonly outputResources: readonly FrameGraphDebugResourceRef[];
+	readonly valueInputs: readonly FrameGraphDebugResourceRef[];
+	readonly valueOutputs: readonly FrameGraphDebugResourceRef[];
+	readonly orderingDependencyCount: number;
+	readonly boundaryResourceIds: readonly string[];
 	readonly outputRoots: readonly FrameGraphDebugRoot[];
 	readonly registeredTransientResourceCount: number;
 	readonly accessedTransientResourceCount: number;
@@ -179,6 +181,7 @@ export type FrameGraphDebugViewModel = {
     readonly resources: readonly FrameGraphDebugResource[];
     readonly edges: readonly FrameGraphDebugEdge[];
     readonly accessEdges: readonly FrameGraphDebugAccessEdge[];
+	readonly entrances: readonly FrameGraphDebugAccessEdge[];
     readonly roots: readonly FrameGraphDebugRoot[];
     readonly culledNodes: readonly FrameGraphDebugCulledNode[];
 	readonly physicalAllocations: readonly FrameGraphDebugPhysicalAllocation[];
@@ -356,10 +359,12 @@ export function createDebugViewModel(
 		index: segment.order,
 	}));
 	const resourceById = new Map(resources.map((resource) => [resource.id, resource]));
+	let entrances: readonly FrameGraphDebugAccessEdge[] | undefined;
+	const getEntrances = () => entrances ??= declarationEntrances(nodes, accessEdges, edges);
 	const { debugGroups, groupById, groupByPathKey } = buildDebugGroups({
 		groups: compilation.groups,
 		nodes, culledNodes, resourceById, accessEdges, edges, roots, executionSegments,
-		entrances: compilation.groups.length ? declarationEntrances(nodes, accessEdges, edges) : [],
+		get entrances() { return getEntrances(); },
 	});
 	const nodeById = new Map(nodes.map((node) => [node.id, node]));
 	const canonicalNodeById = new Map(compilation.nodes.map((node) => [node.id, node]));
@@ -429,6 +434,7 @@ export function createDebugViewModel(
 		resources,
 		edges,
 		accessEdges,
+		get entrances() { return getEntrances(); },
 		roots,
 		culledNodes,
 		physicalAllocations,
@@ -485,7 +491,7 @@ function sumKnown(values: readonly (number | undefined)[]): number | undefined {
 }
 
 /** Declaration boundaries are topological, not per-range initial-value provenance. */
-export function declarationEntrances(
+function declarationEntrances(
 	nodes: readonly FrameGraphDebugNode[],
 	accesses: readonly FrameGraphDebugAccessEdge[],
 	edges: readonly FrameGraphDebugEdge[],

@@ -12,6 +12,10 @@ packages use independent versions; component tags identify each release.
 
 ## Unreleased
 
+- [Inspector](packages/inspector/GUIDE.md#reading-groups) separates a group's
+  value inputs and outputs from ordering constraints, declarations and output
+  roots. Expand a resource in **Relations** to follow a pass, then use **Back**
+  to return to the group.
 - [Inspector](packages/inspector/GUIDE.md) adds **Display → Ordering dependencies**.
   Ordering edges are visible by default. Hiding them preserves the graph layout
   and keeps ordering details available in **Trace**.

@@ -314,7 +314,7 @@ export function formatTimingCoverage(timed: number, eligible: number): string {
 	return `${timed === eligible ? 'Complete' : 'Partial'} · ${timed}/${eligible} timed`;
 }
 
-export function formatMeasuredGpuWork(micros: number, timed: number, eligible: number): string {
+export function formatMeasuredWork(micros: number, timed: number, eligible: number): string {
 	if (eligible === 0) return 'Not applicable';
 	if (timed === 0) return 'Not collected';
 	return `${(micros / 1000).toFixed(3)} ms · ${formatTimingCoverage(timed, eligible)}`;

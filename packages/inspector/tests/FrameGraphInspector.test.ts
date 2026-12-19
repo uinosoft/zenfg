@@ -827,8 +827,8 @@ test('normalizes debug group paths and derives retained summaries', () => {
         [['PostFX', 'Culled Only'], 0, 1],
     ]);
     const bloom = snapshot.debugGroups[1]!;
-    assert.deepEqual(bloom.summary.inputResources.map((resource) => resource.label), ['scene-color']);
-    assert.deepEqual(bloom.summary.outputResources.map((resource) => resource.label), ['postfx-color']);
+    assert.deepEqual(bloom.summary.valueInputs.map((resource) => resource.label), ['scene-color']);
+    assert.deepEqual(bloom.summary.valueOutputs.map((resource) => resource.label), ['postfx-color']);
     assert.equal(bloom.summary.registeredTransientResourceCount, 1);
     assert.equal(bloom.summary.accessedTransientResourceCount, 1);
     assert.equal(bloom.summary.physicalAllocationCount, 1);
