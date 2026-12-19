@@ -1,4 +1,4 @@
-<!-- translation: {"version":1,"source":"CHANGELOG.md","sourceHash":"7ec5cc3c4beaa43df03c4c8db3de74070a8bac38552bf5c727d1bd2b08d0be03","state":"ready"} -->
+<!-- translation: {"version":1,"source":"CHANGELOG.md","sourceHash":"1d6f418524252d5d831e2feb5f5c830a3dc08cea1e6a1b47b0d1deefe9e54e31","state":"ready"} -->
 
 <a id="changelog"></a>
 
@@ -17,6 +17,7 @@
 
 ## 未发布
 
+- [Inspector](packages/inspector/GUIDE.zh-CN.md#workbench-behavior) 在加载新快照后会关闭详情面板，取消对象选择，清空 **Trace** 历史并清除 **View passes** 设置的分组筛选范围，避免因 ID 复用而选中其他对象。当前视图和显示偏好保持不变。
 - [Inspector](packages/inspector/GUIDE.zh-CN.md#reading-groups) 将分组的值输入、值输出、顺序约束、声明和输出根分开显示。在 **Relations** 中展开资源可追踪相关通道，再用 **Back** 返回分组。
 - [Inspector](packages/inspector/GUIDE.zh-CN.md) 新增 **Display → Ordering dependencies** 开关。顺序依赖边默认可见。隐藏后图布局保持不变，仍可在 **Trace** 中查看顺序依赖详情。
 - [Inspector](packages/inspector/GUIDE.zh-CN.md) 在通道的 **Relations** 中新增 **Trace**。可以追踪资源的直接生产者和消费者，单独查看顺序依赖，并用 **Back** 返回。图视口和筛选条件保持不变。
