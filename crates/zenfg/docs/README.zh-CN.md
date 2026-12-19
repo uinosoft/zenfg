@@ -1,4 +1,4 @@
-<!-- translation: {"version":1,"source":"crates/zenfg/docs/README.md","sourceHash":"b2f7f165b6fcb2646c2393551997c2fa16e8151eec441b810afb18ee7e309b7d","state":"ready"} -->
+<!-- translation: {"version":1,"source":"crates/zenfg/docs/README.md","sourceHash":"f908537a0f5159a92ad227e099a2790d77bebafe24abee581d9dd73a72732090","state":"ready"} -->
 
 <a id="zenfg-usage"></a>
 
@@ -146,7 +146,7 @@ ZenFG 会校验与设备无关的纹理形状规则，以及保留瞬态分配�
 | 绑定导入的原生对象 | `bind_imported_texture()`, `bind_imported_buffer()` |
 | 选择纹理子资源 | `create_texture_view()` |
 | 录制渲染或计算工作 | `render_pass()` / `finish_render()`, `compute_pass()` / `finish_compute()` |
-| 录制可执行的复制命令 | `copy_commands()` / `finish()`（开发版），或 `copy_pass()` 及类型化复制方法 |
+| 录制可执行的复制命令 | `copy_commands()` / `finish()`（自 0.4.0 起），或 `copy_pass()` 及类型化复制方法 |
 | 为图规划手动声明复制访问 | `copy_pass()` |
 | 清除缓冲区 | `clear_buffer()`, `clear_buffers()` |
 | 编码由图拥有的自定义命令 | `command_pass()` / `finish_command()` |
@@ -158,7 +158,7 @@ ZenFG 会校验与设备无关的纹理形状规则，以及保留瞬态分配�
 | 检查或管理保留的分配 | `resource_pool_stats()`, `create_resource_pool_scope()`, `clear_resource_pool_scope()`, `clear_resource_pool()`, `evict_resource_pool()` |
 | 导出 Snapshot 1.2 | `snapshot::create_frame_graph_snapshot()`，须启用功能标志 `snapshot` |
 
-在开发分支上，建议使用 `Frame::copy_commands` 录制可执行的复制命令。它返回的 `CopyPassBuilder` 会为每条命令记录源和目标访问。录制至少一条命令后，调用一次 `finish()`。如果通道中没有命令，结束时会返回 `FG1106`。零尺寸复制仍算作一条命令。已有调用方可参阅[升级说明][zenfg-migration]。
+使用 `Frame::copy_commands` 录制可执行的复制命令。它返回的 `CopyPassBuilder` 会为每条命令记录源和目标访问。录制至少一条命令后，调用一次 `finish()`。如果通道中没有命令，结束时会返回 `FG1106`。零尺寸复制仍算作一条命令。已有调用方可参阅[升级说明][zenfg-migration]。
 
 已发布版本的准确签名、字段、默认值和结构化 `FGxxxx` 错误见 [docs.rs](https://docs.rs/zenfg)。
 

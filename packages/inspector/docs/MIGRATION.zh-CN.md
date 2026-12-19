@@ -1,4 +1,4 @@
-<!-- translation: {"version":1,"source":"packages/inspector/docs/MIGRATION.md","sourceHash":"68ec9577ab6a70c4c3cee3e7b3d7de9e7dc95e61db2b38a4c288395ed41d6085","state":"ready"} -->
+<!-- translation: {"version":1,"source":"packages/inspector/docs/MIGRATION.md","sourceHash":"a527342c4da201bc876e45e6c92fd33f39b1419dc29516fa08aa5c9658aae499","state":"ready"} -->
 
 <!-- generated:language:start -->
 [English][documentation-en] | **简体中文**
@@ -12,6 +12,14 @@
 # @zenfg/inspector 升级说明
 
 各包 API 版本与 Snapshot 线协议版本相互独立。下文所述历史变更适用于列出的版本，不代表所有当前集成方式。
+
+<a id="replacing-a-capture-in-inspector-040"></a>
+
+## 在 Inspector 0.4.0 中替换快照
+
+相同的 ID 在下一帧可能指向不同的通道或资源。通过 **Capture**、文件导入或 `setSnapshot()` 成功加载快照后，Inspector 会取消对象选择，关闭详情面板，清空 **Trace** 历史并清除 **View passes** 设置的分组筛选范围。请在新快照中重新选择对象。若要只查看某个分组，请再次使用 **Group Hierarchy → View passes**。操作失败或取消时，当前调试状态保持不变。
+
+当前视图、搜索词、常规列表筛选条件、排序方式和显示偏好均会保留。现有捕获提供方无需改动。Inspector 仍使用 `@zenfg/snapshot` 0.1.3 读取 Snapshot 1.2。
 
 <a id="importing-captures-in-inspector-031"></a>
 
