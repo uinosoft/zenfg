@@ -12,6 +12,9 @@ packages use independent versions; component tags identify each release.
 
 ## Unreleased
 
+- [Inspector](packages/inspector/GUIDE.md) adds **Trace** under pass **Relations**.
+  Follow a resource's direct producers and consumers, inspect ordering edges
+  separately and return with **Back** while keeping the graph viewport and filters.
 - Rust `zenfg` adds [`Frame::copy_commands`](crates/zenfg/docs/MIGRATION.md)
   for executable copies. Its `CopyPassBuilder` prevents mixing commands
   with manual access declarations at compile time. Existing `Frame::copy_pass`

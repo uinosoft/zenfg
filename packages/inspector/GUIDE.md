@@ -461,6 +461,21 @@ use the same access facts. An access is not a graph
 relationship and is not mapped to an arbitrary dependency edge.
 Resource Relations also link to individual output roots by reason and range.
 
+To follow one input or output, select a retained pass and open **Relations**.
+Under **Reads** or **Writes**, expand **Trace** beside a resource. Repeated
+accesses in each list share one trace and keep their individual access facts.
+The trace lists every direct producer and consumer reported by value dependencies.
+Ordering edges appear separately with their direction. A write that preserves
+contents can have producers even when the pass declares no separate read.
+
+The Snapshot identifies the pass and logical resource for each dependency.
+It does not tie the dependency to an individual access, byte range or texture
+region. If no dependency is recorded, the source remains unknown from this view.
+Select a pass name in the trace to inspect it. **Back** retraces each step,
+reopening the previous trace and restoring its scroll position and keyboard
+focus. Selecting another object independently or loading a new Snapshot clears
+the history. Select the resource name to inspect accesses across the full frame.
+
 Clicking an entrance, edge, or Resources row selects the same logical resource,
 including all its visible entrances and edges, but no passes, groups, or outputs.
 An output still selects its Root. Its **View resource** action and other resource
